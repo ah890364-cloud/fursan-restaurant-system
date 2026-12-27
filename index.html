@@ -2992,7 +2992,7 @@ function renderMenu(){
     return `<div class="item">
       <div class="thumb">${ICO.plate}</div>
       <div class="info"><b>${esc(m.name)}</b><small>${esc(c?c.name:'')}${m.desc?' · '+esc(m.desc):''}</small></div>
-      <div class="price">${money(m.price)}</div>
+      <div class="price">${money(m.price)}${Number(m.cost) ? `<small style="display:block;color:var(--muted);font-size:10.5px;font-weight:600">تكلفة ${money(m.cost)}</small>` : ''}</div>
       <button class="iconbtn" title="تعديل" onclick="openItem('${m.id}')">${ICO.pencil}</button>
     </div>`;
   }).join('') : `<div class="empty">مفيش أصناف في القسم ده. اضغط «+ صنف جديد».</div>`;
@@ -3003,8 +3003,9 @@ function openItem(id){
     <div class="field"><label>اسم الصنف</label><input id="fName" value="${esc(m.name)}" placeholder="مثال: كباب لحم"></div>
     <div class="row2">
       <div class="field"><label>السعر (ج)</label><input id="fPrice" type="number" min="0" step="1" value="${m.price}"></div>
-      <div class="field"><label>القسم</label><select id="fCat">${db.cats.map(c=>`<option value="${c.id}" ${c.id===m.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="field"><label>التكلفة (ج)</label><input id="fCost" type="number" min="0" step="1" value="${Number(m.cost)||0}" placeholder="تكلفة الصنف"></div>
     </div>
+    <div class="field"><label>القسم</label><select id="fCat">${db.cats.map(c=>`<option value="${c.id}" ${c.id===m.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
     <div class="field"><label>وصف قصير (اختياري)</label><input id="fDesc" value="${esc(m.desc)}"></div>
     <div class="modal-acts">
       <button class="btn gold" onclick="saveItem('${id||''}')">حفظ</button>
@@ -3018,7 +3019,8 @@ function saveItem(id){
   const price = parseFloat($('#fPrice').value);
   if(!name){ toast('اكتب اسم الصنف'); return; }
   if(isNaN(price) || price < 0){ toast('اكتب سعر صح'); return; }
-  const data = {name, price, cat:$('#fCat').value, desc:$('#fDesc').value.trim()};
+  const cost = Math.max(0, Number($('#fCost')?.value) || 0);
+  const data = {name, price, cost, cat:$('#fCat').value, desc:$('#fDesc').value.trim()};
   if(id){ Object.assign(db.menu.find(x=>x.id===id), data); }
   else { db.menu.push({id:uid('m'), ...data}); }
   save(); closeModal(); renderMenu(); renderPos(); toast(id?'تم تعديل الصنف':'تمت إضافة الصنف');
@@ -3948,6 +3950,22 @@ function renderReports(){
     .slice().sort((a,b)=> b.at - a.at).slice(0,6);
   const openNow = db.orders.filter(o => ['new','prep','ready'].includes(o.status));
   const openTotal = openNow.reduce((a,o)=> a + orderMoney(o), 0);
+  /* الأرباح: تكلفة كل صنف من المنيو */
+  const costOf = name => { const m = db.menu.find(x => x.name === name); return m ? (Number(m.cost) || 0) : 0; };
+  const profitMap = {};
+  paid.forEach(o => o.items.forEach(i => {
+    const k = i.name;
+    profitMap[k] = profitMap[k] || {name:k, qty:0, sales:0, cost:0};
+    profitMap[k].qty += i.qty;
+    profitMap[k].sales += i.qty * i.price;
+    profitMap[k].cost += i.qty * costOf(i.name);
+  }));
+  const profitRows = Object.values(profitMap).map(r => Object.assign(r, {profit: r.sales - r.cost, margin: r.sales ? (r.sales - r.cost) / r.sales * 100 : 0}))
+    .sort((a,b) => b.profit - a.profit);
+  const totalSalesItems = profitRows.reduce((a,r)=> a + r.sales, 0);
+  const totalCost = profitRows.reduce((a,r)=> a + r.cost, 0);
+  const totalProfit = totalSalesItems - totalCost;
+  const hasCosts = db.menu.some(m => Number(m.cost) > 0);
   /* الطلبات الخارجية — تقرير لوحده */
   const extOrders = live.filter(o => isExternal(o));
   const extDlv = extOrders.filter(o=>o.type==='delivery').reduce((a,o)=> a + orderMoney(o), 0);
@@ -4048,6 +4066,22 @@ function renderReports(){
               <span>آخر مطابقة<small>${esc(lastCheck.by)} · ${new Date(lastCheck.at).toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'})}</small></span>
               <b style="color:${Math.abs(lastCheck.diff) < 0.01 ? 'var(--ok)' : '#ffb4ae'}">${Math.abs(lastCheck.diff) < 0.01 ? 'مطابق ✓' : 'فرق ' + money(Math.abs(lastCheck.diff))}</b>
             </div>` : `<div class="hint" style="margin-top:8px">لسه مفيش مطابقة النهارده.</div>`}
+        </div>
+      </div>
+      <div class="card" style="grid-column:1/-1">
+        <h3>الأرباح <span>${hasCosts ? 'من الفواتير المدفوعة' : 'محتاج تكلفة الأصناف'}</span></h3>
+        <div class="rbody">
+          <div class="stat-row" style="grid-template-columns:repeat(3,1fr);margin-bottom:8px">
+            <div class="stat"><small>مبيعات الأصناف (بدون خدمة)</small><b>${money(totalSalesItems)}</b></div>
+            <div class="stat"><small>تكلفة الأصناف</small><b>${money(totalCost)}</b></div>
+            <div class="stat"><small>مكسب اليوم</small><b style="color:${totalProfit >= 0 ? 'var(--ok)' : '#ffb4ae'}">${money(totalProfit)}</b><small>هامش ${totalSalesItems ? Math.round(totalProfit / totalSalesItems * 100) : 0}%</small></div>
+          </div>
+          ${!hasCosts ? `<div class="hint" style="margin:6px 0 10px">لسه مفيش تكلفة مسجلة للأصناف. افتح «المنيو» → عدّل الصنف → اكتب التكلفة، والتقرير هيحسب مكسبك أوتوماتيك.</div>` : ''}
+          ${profitRows.length ? profitRows.map(r=>`
+            <div class="rrow">
+              <span>${esc(r.name)}<small>${r.qty} × · مبيعات ${money(r.sales)} · تكلفة ${money(r.cost)}</small></span>
+              <b style="color:${r.profit >= 0 ? 'var(--gold2)' : '#ffb4ae'}">${money(r.profit)}<small style="display:block;color:var(--muted);font-weight:600">هامش ${Math.round(r.margin)}%</small></b>
+            </div>`).join('') : `<div class="empty">مفيش فواتير مدفوعة في اليوم ده</div>`}
         </div>
       </div>
       <div class="card" style="grid-column:1/-1">
