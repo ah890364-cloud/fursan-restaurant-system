@@ -82,10 +82,10 @@ nav.tabs button .ic{font-size:15px}
 @media(min-width:860px){nav.tabs{display:flex}}
 
 /* bottom nav mobile */
-nav.bottom{position:fixed;bottom:0;inset-inline:0;z-index:45;display:grid;grid-template-columns:repeat(5,1fr);
+nav.bottom{position:fixed;bottom:0;inset-inline:0;z-index:45;display:grid;grid-template-columns:repeat(6,1fr);
   background-color:#08080d;
   border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
-nav.bottom button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px;font-size:10.5px;
+nav.bottom button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 1px;font-size:9.5px;
   font-weight:700;color:var(--muted);border-radius:12px}
 nav.bottom button .ic{font-size:19px;line-height:1}
 nav.bottom button.on{color:var(--gold2);background:rgba(217,178,95,.10)}
@@ -229,6 +229,20 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .modal-acts{display:flex;gap:8px;margin-top:6px}
 .modal-acts .btn{flex:1}
 
+/* reports */
+.rep{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:900px){.rep{grid-template-columns:1fr 1fr}}
+.rep h3{font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 16px 0}
+.rep h3 span{font-size:11px;color:var(--muted);font-weight:700}
+.rep .rbody{padding:10px 16px 14px}
+.rrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.07);font-size:13.5px}
+.rrow:last-child{border-bottom:0}
+.rrow b{color:var(--gold2);font-weight:800;white-space:nowrap}
+.rrow small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+.bar{height:6px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold3),var(--gold2));border-radius:99px}
+.rrow.bad b{color:#ffb4ae}
+
 /* misc */
 .empty{text-align:center;color:var(--muted);padding:28px 12px;font-size:13.5px}
 .toast{position:fixed;bottom:96px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;z-index:90;
@@ -367,6 +381,21 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
     </div>
     <div id="invoiceWrap"></div>
   </section>
+
+  <!-- ================= REPORTS ================= -->
+  <section class="view" id="view-reports">
+    <div class="page-head">
+      <div>
+        <h2>التقارير</h2>
+        <p>مبيعات اليوم، عدد الأوردرات، أشهر الأصناف، إجمالي كل ترابيزة، والفواتير الملغية.</p>
+      </div>
+      <div class="toolbar">
+        <input type="date" id="repDate" onchange="state.repDay=this.value;renderReports()" style="padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);font-weight:700">
+        <button class="btn ghost" onclick="renderReports()">تحديث</button>
+      </div>
+    </div>
+    <div id="reportWrap"></div>
+  </section>
 </main>
 
 <footer class="site">
@@ -396,13 +425,15 @@ const ICO = {
   menu:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   plate:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="4.6"/></svg>',
   pencil:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
-  note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/></svg>'
+  note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/></svg>',
+  report:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></svg>'
 };
 const VIEWS = [
   {id:'tables',  label:'الترابيزات', ic:ICO.tables},
   {id:'order',   label:'أوردر',     ic:ICO.order},
   {id:'kitchen', label:'المطبخ',    ic:ICO.kitchen},
   {id:'invoice', label:'الفاتورة',  ic:ICO.invoice},
+  {id:'reports', label:'التقارير',  ic:ICO.report},
   {id:'menu',    label:'المنيو',    ic:ICO.menu}
 ];
 
@@ -456,7 +487,7 @@ function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch
 function save(){ saveLocal(); cloudPush(); }
 saveLocal();
 
-let state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:''};
+let state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:'', repDay:null};
 
 /* ---------- helpers ---------- */
 function toast(msg){
@@ -493,6 +524,7 @@ function go(v){
   if(v==='order') renderPos();
   if(v==='kitchen') renderKitchen();
   if(v==='invoice') renderInvoiceView();
+  if(v==='reports') renderReports();
   window.scrollTo({top:0, behavior:'smooth'});
 }
 
@@ -772,6 +804,101 @@ function markPaid(id){
   renderInvoiceView();
 }
 
+
+/* ---------- REPORTS ---------- */
+function dayKey(ts){
+  const d = new Date(ts || Date.now());
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function repDay(){ return state.repDay || dayKey(Date.now()); }
+function orderMoney(o){ return orderTotal(o).total; }
+
+function renderReports(){
+  const day = repDay();
+  const dEl = $('#repDate'); if(dEl && dEl.value !== day) dEl.value = day;
+
+  const all = db.orders.filter(o => dayKey(o.paidAt || o.createdAt) === day);
+  const canceled = all.filter(o => o.status === 'canceled');
+  const live = all.filter(o => o.status !== 'canceled');
+  const paid = live.filter(o => o.status === 'paid');
+  const sales = paid.reduce((a,o)=> a + orderMoney(o), 0);
+  const avg = paid.length ? sales / paid.length : 0;
+  const openNow = db.orders.filter(o => ['new','prep','ready'].includes(o.status));
+  const openTotal = openNow.reduce((a,o)=> a + orderMoney(o), 0);
+
+  /* أشهر الأصناف */
+  const map = {};
+  live.forEach(o => o.items.forEach(i => {
+    const k = i.name;
+    map[k] = map[k] || {name:k, qty:0, amount:0};
+    map[k].qty += i.qty;
+    map[k].amount += i.qty * i.price;
+  }));
+  const top = Object.values(map).sort((a,b)=> b.qty - a.qty || b.amount - a.amount).slice(0,8);
+  const maxQty = top.length ? top[0].qty : 1;
+
+  /* إجمالي كل ترابيزة */
+  const tmap = {};
+  live.forEach(o => {
+    const t = db.tables.find(x=>x.id===o.tableId);
+    const k = t ? t.name : 'تيك أواي';
+    tmap[k] = tmap[k] || {name:k, paid:0, open:0, count:0};
+    tmap[k].count++;
+    if(o.status === 'paid') tmap[k].paid += orderMoney(o);
+    else tmap[k].open += orderMoney(o);
+  });
+  const trows = Object.values(tmap).sort((a,b)=> (b.paid+b.open) - (a.paid+a.open));
+
+  const dayLabel = new Date(day + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn',
+    {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
+
+  $('#reportWrap').innerHTML = `
+    <div class="stat-row">
+      <div class="stat"><small>مبيعات اليوم (مدفوع)</small><b>${money(sales)}</b></div>
+      <div class="stat"><small>عدد الأوردرات</small><b>${live.length}</b></div>
+      <div class="stat"><small>متوسط الفاتورة</small><b>${money(avg)}</b></div>
+      <div class="stat"><small>فواتير ملغية</small><b>${canceled.length}</b></div>
+    </div>
+    <p class="hint" style="margin:-6px 0 14px">${esc(dayLabel)} · مفتوح دلوقتي: ${openNow.length} أوردر بإجمالي ${money(openTotal)}</p>
+    <div class="rep">
+      <div class="card">
+        <h3>أشهر الأصناف <span>${live.length ? 'أعلى ' + top.length : ''}</span></h3>
+        <div class="rbody">
+          ${top.length ? top.map(m=>`
+            <div class="rrow" style="display:block">
+              <div style="display:flex;justify-content:space-between;gap:10px">
+                <span>${esc(m.name)}<small>${m.qty} × · ${money(m.amount)}</small></span>
+                <b>${m.qty}</b>
+              </div>
+              <div class="bar"><i style="width:${Math.max(6, Math.round(m.qty/maxQty*100))}%"></i></div>
+            </div>`).join('') : `<div class="empty">مفيش مبيعات في اليوم ده</div>`}
+        </div>
+      </div>
+      <div class="card">
+        <h3>إجمالي كل ترابيزة <span>${trows.length ? trows.length + ' ترابيزة' : ''}</span></h3>
+        <div class="rbody">
+          ${trows.length ? trows.map(t=>`
+            <div class="rrow">
+              <span>${esc(t.name === 'تيك أواي' ? t.name : 'ترابيزة ' + t.name)}<small>${t.count} أوردر${t.open ? ' · مفتوح ' + money(t.open) : ''}</small></span>
+              <b>${money(t.paid)}</b>
+            </div>`).join('') : `<div class="empty">مفيش أوردرات في اليوم ده</div>`}
+        </div>
+      </div>
+      <div class="card" style="grid-column:1/-1">
+        <h3>الفواتير الملغية <span>${canceled.length}</span></h3>
+        <div class="rbody">
+          ${canceled.length ? canceled.map(o=>{
+            const t = db.tables.find(x=>x.id===o.tableId);
+            return `<div class="rrow bad">
+              <span>#${esc(o.code)} · ${t?'ترابيزة '+esc(t.name):'تيك أواي'}<small>${esc(o.cancelReason || 'من غير سبب مسجل')}${o.canceledBy ? ' · ' + esc(o.canceledBy) : ''}</small></span>
+              <b>${money(orderMoney(o))}</b>
+            </div>`;
+          }).join('') : `<div class="empty">مفيش فواتير ملغية — كل حاجة اتسجلت</div>`}
+        </div>
+      </div>
+    </div>`;
+}
+
 /* ---------- modal ---------- */
 function showModal(){ $('#modal').classList.add('on'); }
 function closeModal(){ $('#modal').classList.remove('on'); }
@@ -797,6 +924,7 @@ function refresh(){
   else if(state.view==='order') renderPos();
   else if(state.view==='kitchen') renderKitchen();
   else if(state.view==='invoice') renderInvoiceView();
+  else if(state.view==='reports') renderReports();
 }
 
 function setSync(st){
