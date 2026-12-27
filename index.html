@@ -534,7 +534,8 @@ function tableState(t){
 function orderTotal(o){
   const sub = o.items.reduce((s,i)=>s+i.price*i.qty,0);
   const svc = sub * (db.settings.service/100);
-  return {sub, svc, total: sub + svc};
+  const disc = Math.min(sub + svc, Math.max(0, Number(o.discount && o.discount.amount) || 0));
+  return {sub, svc, disc, total: sub + svc - disc};
 }
 function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
@@ -752,6 +753,7 @@ function renderKitchen(){
       <div class="acts">
         <button class="btn sm gold" onclick="advance('${o.id}','${nextStatus}')">${nextLabel}</button>
         <button class="btn sm ghost" onclick="state.invOrder='${o.id}';go('invoice')">الفاتورة</button>
+        <button class="btn sm danger" onclick="cancelOrder('${o.id}')">إلغاء</button>
       </div>
     </div>`;
   $('#kNew').innerHTML   = groups.new.length   ? groups.new.map(o=>card(o,'new','ابدأ التحضير','prep')).join('')       : `<div class="empty">مفيش طلبات جديدة</div>`;
@@ -780,7 +782,7 @@ function renderInvoiceView(){
   const o = db.orders.find(x=>x.id===state.invOrder);
   if(!o){ $('#invoiceWrap').innerHTML = `<div class="empty">مفيش فاتورة. اعمل أوردر الأول من صفحة «أوردر».</div>`; return; }
   const t = db.tables.find(x=>x.id===o.tableId);
-  const {sub, svc, total} = orderTotal(o);
+  const {sub, svc, disc, total} = orderTotal(o);
   const d = new Date(o.createdAt);
   const dateStr = d.toLocaleDateString('ar-EG-u-nu-latn',{day:'2-digit',month:'2-digit',year:'numeric'}) + ' · ' + d.toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'});
   $('#invoiceWrap').innerHTML = `
@@ -789,6 +791,7 @@ function renderInvoiceView(){
         <b>${esc(db.settings.name)}</b>
         <small>فاتورة رقم ${esc(o.code)} · ${dateStr}</small>
         <small style="display:block;margin-top:4px">${t?'ترابيزة '+esc(t.name):'تيك أواي'} · واتساب ${esc(db.settings.phone)}</small>
+        ${o.staffName?`<small style="display:block;margin-top:4px">الويتر: ${esc(o.staffName)}</small>`:''}
       </div>
       <table>
         <thead><tr><th>الصنف</th><th>كمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
@@ -797,6 +800,7 @@ function renderInvoiceView(){
       <div style="margin-top:12px">
         <div class="tr"><span>الإجمالي</span><span>${money(sub)}</span></div>
         <div class="tr"><span>خدمة ${db.settings.service}%</span><span>${money(svc)}</span></div>
+        ${disc ? `<div class="tr"><span>خصم${o.discount.reason ? ' — ' + esc(o.discount.reason) : ''}</span><span>− ${money(disc)}</span></div>` : ''}
         <div class="tr big"><span>المطلوب</span><span>${money(total)}</span></div>
       </div>
       <div class="foot">شكرًا لزيارتكم — ${esc(db.settings.name)}<br>الفاتورة دي تجريبية من نظام الفرسان</div>
@@ -808,16 +812,19 @@ function renderInvoiceView(){
         <div class="field" style="margin:0 0 8px"><label>رقم العميل على واتساب (اختياري)</label><input id="waPhone" value="${esc(state.waPhone||'')}" oninput="state.waPhone=this.value" placeholder="01xxxxxxxxx" inputmode="tel"></div>
         <button class="btn gold" style="width:100%" onclick="markPaid('${o.id}')">${o.status==='paid'?'مدفوعة':'تسجيل الدفع'}</button>
       </div>
+      ${o.status!=='canceled'?`<button class="btn ghost" onclick="openDiscount('${o.id}')">خصم</button>
+      <button class="btn danger" onclick="cancelOrder('${o.id}')">إلغاء الفاتورة</button>`:`<div class="full"><div class="gerr" style="text-align:center">الفاتورة دي ملغية${o.cancelReason?' — '+esc(o.cancelReason):''}${o.canceledBy?' · '+esc(o.canceledBy):''}</div></div>`}
     </div>`;
 }
 function selectInvoice(id){ state.invOrder = id; renderInvoiceView(); }
 function invoiceText(){
   const o = db.orders.find(x=>x.id===state.invOrder); if(!o) return '';
   const t = db.tables.find(x=>x.id===o.tableId);
-  const {sub, svc, total} = orderTotal(o);
+  const {sub, svc, disc, total} = orderTotal(o);
   const lines = o.items.map(i=>`• ${i.name} × ${i.qty} = ${money(i.price*i.qty)}`);
   return [`فاتورة ${db.settings.name} — رقم ${o.code}`,`${t?'ترابيزة '+t.name:'تيك أواي'}`, '', ...lines, '',
-    `الإجمالي: ${money(sub)}`, `خدمة ${db.settings.service}%: ${money(svc)}`, `المطلوب: ${money(total)}`, '', 'شكرًا لزيارتكم 🙏'].join('\n');
+    `الإجمالي: ${money(sub)}`, `خدمة ${db.settings.service}%: ${money(svc)}`,
+    ...(disc ? [`خصم: ${money(disc)}`] : []), `المطلوب: ${money(total)}`, '', 'شكرًا لزيارتكم 🙏'].join('\n');
 }
 function sendWhats(){
   const raw = (($('#waPhone')?.value ?? state.waPhone) || '').replace(/\D/g,'');
@@ -829,7 +836,7 @@ function sendWhats(){
 }
 function markPaid(id){
   const o = db.orders.find(x=>x.id===id); if(!o) return;
-  o.status = 'paid'; o.paidAt = Date.now(); save();
+  o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = session ? session.name : null; save();
   toast('تم تسجيل الدفع — الترابيزة بقت فاضية');
   renderInvoiceView();
 }
@@ -987,6 +994,93 @@ function delStaff(id){
   if(!confirm('حذف ' + s.name + '؟ الأوردرات القديمة هتفضل باسمه في التقارير.')) return;
   db.settings.staff = staffList().filter(x => x.id !== id);
   save(); toast('تم الحذف'); openStaff();
+}
+
+
+/* ---------- MANAGER CODE GATE ---------- */
+function requireManager(title, note, cb){
+  if(session && session.role === 'manager'){ cb({name: session.name}); return; }
+  $('#modalBox').innerHTML = `<h3>${esc(title)}</h3>
+    <p class="syncnote">${esc(note || '')}</p>
+    <div class="field"><label>كود المدير</label>
+      <input id="mCode" class="code-in" type="password" inputmode="numeric" maxlength="8" placeholder="••••" onkeydown="if(event.key==='Enter')checkManager()"></div>
+    <div class="gerr" id="mErr"></div>
+    <div class="modal-acts"><button class="btn gold" onclick="checkManager()">تأكيد</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
+  window.__afterManager = cb;
+  showModal();
+  setTimeout(()=>{ const el = $('#mCode'); if(el) el.focus(); }, 90);
+}
+async function checkManager(){
+  const code = ($('#mCode')?.value || '').trim();
+  const h = await hashCode(code);
+  const mgr = staffList().find(s => s.role === 'manager' && s.code === h);
+  const cb = window.__afterManager;
+  if(!mgr){ const e = $('#mErr'); if(e) e.textContent = 'الكود غلط'; return; }
+  window.__afterManager = null; closeModal();
+  if(cb) cb({name: mgr.name});
+}
+
+/* ---------- CANCEL ---------- */
+function cancelOrder(id){
+  const o = db.orders.find(x => x.id === id); if(!o) return;
+  if(o.status === 'canceled'){ toast('الأوردر ملغي بالفعل'); return; }
+  requireManager('إلغاء الأوردر #' + o.code, 'الإلغاء محتاج كود المدير، وبيتسجل في تقرير الفواتير الملغية باسمك.', (mgr)=>{
+    window.__cancelMgr = mgr.name;
+    $('#modalBox').innerHTML = `<h3>إلغاء #${esc(o.code)}</h3>
+      <div class="field"><label>سبب الإلغاء</label><input id="cancelWhy" placeholder="مثال: العميل مشي / طلب غلط"></div>
+      <div class="modal-acts">
+        <button class="btn danger" onclick="doCancel('${id}')">تأكيد الإلغاء</button>
+        <button class="btn ghost" onclick="closeModal()">رجوع</button>
+      </div>`;
+    showModal();
+    setTimeout(()=>{ const el = $('#cancelWhy'); if(el) el.focus(); }, 90);
+  });
+}
+function doCancel(id){
+  const o = db.orders.find(x => x.id === id); if(!o) return;
+  o.status = 'canceled';
+  o.canceledAt = Date.now();
+  o.canceledBy = window.__cancelMgr || (session ? session.name : '—');
+  o.cancelReason = (($('#cancelWhy')?.value) || '').trim() || 'من غير سبب مسجل';
+  save(); closeModal(); toast('تم إلغاء الأوردر');
+  if(state.view === 'invoice') renderInvoiceView();
+  if(state.view === 'kitchen') renderKitchen();
+  if(state.view === 'tables') renderTables();
+  if(state.view === 'reports') renderReports();
+}
+
+/* ---------- DISCOUNT ---------- */
+function openDiscount(id){
+  const o = db.orders.find(x => x.id === id); if(!o) return;
+  if(o.status === 'canceled'){ toast('الأوردر ملغي'); return; }
+  requireManager('خصم على فاتورة #' + o.code, 'الخصم محتاج كود المدير، وبيتسجل في الفاتورة والتقارير.', (mgr)=>{
+    window.__discMgr = mgr.name;
+    $('#modalBox').innerHTML = `<h3>خصم على #${esc(o.code)}</h3>
+      <div class="field"><label>قيمة الخصم (ج)</label><input id="dAmt" type="number" min="0" step="1" value="${o.discount ? o.discount.amount : ''}"></div>
+      <div class="field"><label>السبب</label><input id="dWhy" value="${esc(o.discount ? o.discount.reason : '')}" placeholder="مثال: عرض / صاحب المكان"></div>
+      <div class="gerr" id="dErr"></div>
+      <div class="modal-acts">
+        <button class="btn gold" onclick="doDiscount('${id}')">تطبيق</button>
+        ${o.discount ? `<button class="btn ghost" onclick="clearDiscount('${id}')">شيل الخصم</button>` : ''}
+        <button class="btn ghost" onclick="closeModal()">إلغاء</button>
+      </div>`;
+    showModal();
+    setTimeout(()=>{ const el = $('#dAmt'); if(el) el.focus(); }, 90);
+  });
+}
+function doDiscount(id){
+  const o = db.orders.find(x => x.id === id); if(!o) return;
+  const amt = Number($('#dAmt')?.value);
+  const err = $('#dErr');
+  if(!(amt > 0)){ if(err) err.textContent = 'اكتب مبلغ أكبر من صفر'; return; }
+  const {sub, svc} = orderTotal(o);
+  if(amt > sub + svc){ if(err) err.textContent = 'الخصم أكبر من الفاتورة'; return; }
+  o.discount = {amount: amt, reason: (($('#dWhy')?.value) || '').trim(), by: window.__discMgr || (session ? session.name : '—'), at: Date.now()};
+  save(); closeModal(); renderInvoiceView(); toast('تم تطبيق خصم ' + money(amt));
+}
+function clearDiscount(id){
+  const o = db.orders.find(x => x.id === id); if(!o) return;
+  delete o.discount; save(); closeModal(); renderInvoiceView(); toast('تم شيل الخصم');
 }
 
 /* ---------- REPORTS ---------- */
