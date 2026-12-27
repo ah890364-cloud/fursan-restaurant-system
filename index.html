@@ -82,7 +82,7 @@ nav.tabs button .ic{font-size:15px}
 @media(min-width:860px){nav.tabs{display:flex}}
 
 /* bottom nav mobile */
-nav.bottom{position:fixed;bottom:0;inset-inline:0;z-index:45;display:grid;grid-template-columns:repeat(6,1fr);
+nav.bottom{position:fixed;bottom:0;inset-inline:0;z-index:45;display:grid;grid-template-columns:repeat(7,1fr);
   background-color:#08080d;
   border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav.bottom button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 1px;font-size:9.5px;
@@ -266,6 +266,18 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold3),var(--gold2));border-radius:99px}
 .rrow.bad b{color:#ffb4ae}
 
+/* external orders (delivery / takeaway) */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.tag{display:inline-block;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid var(--line2);
+  color:var(--gold2);background:rgba(217,178,95,.10);vertical-align:middle;white-space:nowrap}
+.tag.delivery{color:#ffd8a8;border-color:rgba(232,163,61,.5);background:rgba(232,163,61,.14)}
+.tag.takeaway{color:#bfe3ff;border-color:rgba(90,169,230,.5);background:rgba(90,169,230,.12)}
+.kcard .cust{margin:-2px 0 9px;font-size:12.5px;line-height:1.65}
+.kcard .cust small{display:block;color:var(--muted);font-size:11.5px}
+.kcard .cust a{color:var(--gold2);text-decoration:none;direction:ltr;display:inline-block;font-weight:700}
+.inv .cust{font-size:12.5px;color:#333;border:1px dashed #ddd;border-radius:10px;padding:8px 10px;margin:0 0 10px;line-height:1.7}
+.inv .cust b{display:block;font-size:13.5px;color:#111}
+
 /* misc */
 .empty{text-align:center;color:var(--muted);padding:28px 12px;font-size:13.5px}
 .toast{position:fixed;bottom:96px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;z-index:90;
@@ -376,6 +388,27 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
     </div>
   </section>
 
+  <!-- ================= EXTERNAL ORDERS ================= -->
+  <section class="view" id="view-ext">
+    <div class="page-head">
+      <div>
+        <h2>طلبات خارجية</h2>
+        <p>دليفري أو تيك أواي — ببيانات العميل، وبتظهر في المطبخ زي أوردر الترابيزة.</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn ghost" onclick="renderExt()">تحديث</button>
+      </div>
+    </div>
+    <div class="pos">
+      <div>
+        <div class="cats" id="extCats"></div>
+        <div class="pos-list" id="extItems"></div>
+      </div>
+      <div class="card pad cart" id="extBox"></div>
+    </div>
+    <div class="card" id="extList" style="margin-top:16px"></div>
+  </section>
+
   <!-- ================= KITCHEN ================= -->
   <section class="view" id="view-kitchen">
     <div class="page-head">
@@ -454,11 +487,13 @@ const ICO = {
   plate:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="4.6"/></svg>',
   pencil:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/></svg>',
-  report:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></svg>'
+  report:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></svg>',
+  delivery:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h9l2.5 4H18a2 2 0 0 1 2 2v4h-2.6"/><path d="M3 6v10h2.4"/><circle cx="7.6" cy="18" r="1.8"/><circle cx="17.4" cy="18" r="1.8"/><path d="M9.4 18h6"/></svg>'
 };
 const VIEWS = [
   {id:'tables',  label:'الترابيزات', ic:ICO.tables},
   {id:'order',   label:'أوردر',     ic:ICO.order},
+  {id:'ext',     label:'خارجي',     ic:ICO.delivery},
   {id:'kitchen', label:'المطبخ',    ic:ICO.kitchen},
   {id:'invoice', label:'الفاتورة',  ic:ICO.invoice},
   {id:'reports', label:'التقارير',  ic:ICO.report},
@@ -515,7 +550,8 @@ function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch
 function save(){ saveLocal(); cloudPush(); }
 saveLocal();
 
-let state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:'', repDay:null};
+let state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:'', repDay:null,
+  ext:{type:'delivery', cat:'all', customer:{name:'', phone:'', address:''}, fee:0, items:[], note:''}};
 
 /* ---------- helpers ---------- */
 function toast(msg){
@@ -531,11 +567,21 @@ function tableState(t){
   const total = o.items.reduce((s,i)=>s+i.price*i.qty,0);
   return {cls: o.status==='ready'?'ready':'busy', label: o.status==='new'?'مشغولة — طلب جديد':(o.status==='prep'?'مشغولة — في المطبخ':'مشغولة — الطلب جاهز'), amount: total, order:o};
 }
+function orderType(o){ return o.type === 'delivery' || o.type === 'takeaway' ? o.type : 'dine'; }
+function isExternal(o){ return orderType(o) !== 'dine'; }
+function typeName(o){ const t = orderType(o); return t === 'delivery' ? 'دليفري' : (t === 'takeaway' ? 'تيك أواي' : 'صالة'); }
+function whereLabel(o){
+  if(orderType(o) === 'delivery') return 'دليفري';
+  if(orderType(o) === 'takeaway') return 'تيك أواي';
+  const t = db.tables.find(x => x.id === o.tableId);
+  return t ? 'ترابيزة ' + t.name : 'من غير ترابيزة';
+}
 function orderTotal(o){
   const sub = o.items.reduce((s,i)=>s+i.price*i.qty,0);
-  const svc = sub * (db.settings.service/100);
-  const disc = Math.min(sub + svc, Math.max(0, Number(o.discount && o.discount.amount) || 0));
-  return {sub, svc, disc, total: sub + svc - disc};
+  const svc = orderType(o) === 'dine' ? sub * (db.settings.service/100) : 0;
+  const fee = orderType(o) === 'delivery' ? Math.max(0, Number(o.deliveryFee) || 0) : 0;
+  const disc = Math.min(sub + svc + fee, Math.max(0, Number(o.discount && o.discount.amount) || 0));
+  return {sub, svc, fee, disc, total: sub + svc + fee - disc};
 }
 function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
@@ -551,6 +597,7 @@ function go(v){
   if(v==='tables') renderTables();
   if(v==='menu') renderMenu();
   if(v==='order') renderPos();
+  if(v==='ext') renderExt();
   if(v==='kitchen') renderKitchen();
   if(v==='invoice') renderInvoiceView();
   if(v==='reports') renderReports();
@@ -739,15 +786,136 @@ function sendToKitchen(){
   go('kitchen');
 }
 
+/* ---------- EXTERNAL ORDERS (دليفري / تيك أواي) ---------- */
+function extSetType(t){ state.ext.type = t; renderExt(); }
+function extAdd(id){
+  const m = db.menu.find(x=>x.id===id); if(!m) return;
+  const line = state.ext.items.find(i=>i.id===id);
+  if(line) line.qty++;
+  else state.ext.items.push({id, name:m.name, price:m.price, qty:1, notes:''});
+  renderExt();
+}
+function extQty(id, d){
+  const line = state.ext.items.find(i=>i.id===id); if(!line) return;
+  line.qty += d;
+  if(line.qty <= 0) state.ext.items = state.ext.items.filter(i=>i.id!==id);
+  renderExt();
+}
+function extLineNote(id){
+  const line = state.ext.items.find(i=>i.id===id); if(!line) return;
+  $('#modalBox').innerHTML = `<h3>ملاحظة على ${esc(line.name)}</h3>
+    <div class="field"><label>ملاحظة للمطبخ</label><textarea id="lNote" rows="3" placeholder="مثال: بدون بصل، مشوي كويس…">${esc(line.notes)}</textarea></div>
+    <div class="modal-acts"><button class="btn gold" onclick="saveExtNote('${id}')">حفظ</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
+  showModal(); setTimeout(()=>$('#lNote').focus(), 80);
+}
+function saveExtNote(id){
+  const line = state.ext.items.find(i=>i.id===id); if(line) line.notes = $('#lNote').value.trim();
+  closeModal(); renderExt();
+}
+function extReset(){
+  state.ext = {type:state.ext.type, cat:state.ext.cat, customer:{name:'', phone:'', address:''}, fee:0, items:[], note:''};
+}
+function renderExt(){
+  const c = state.ext;
+  const isDlv = c.type === 'delivery';
+  const cats = [{id:'all', name:'الكل'}, ...db.cats];
+  $('#extCats').innerHTML = cats.map(x=>`<button class="${c.cat===x.id?'on':''}" onclick="state.ext.cat='${x.id}';renderExt()">${esc(x.name)}</button>`).join('');
+  const list = db.menu.filter(m => c.cat==='all' || m.cat===c.cat);
+  $('#extItems').innerHTML = list.length ? list.map(m=>`
+    <button class="pos-item" onclick="extAdd('${m.id}')">
+      <b>${esc(m.name)}</b>
+      <span>${money(m.price)}</span>
+    </button>`).join('') : `<div class="empty" style="grid-column:1/-1">المنيو فاضي — ضيف أصناف من صفحة المنيو.</div>`;
+
+  const sub = c.items.reduce((s,i)=>s+i.price*i.qty,0);
+  const fee = isDlv ? Math.max(0, Number(c.fee) || 0) : 0;
+  $('#extBox').innerHTML = `
+    <div class="seg">
+      <button class="btn sm ${isDlv?'gold':'ghost'}" onclick="extSetType('delivery')">دليفري</button>
+      <button class="btn sm ${!isDlv?'gold':'ghost'}" onclick="extSetType('takeaway')">تيك أواي</button>
+    </div>
+    <div class="field"><label>اسم العميل</label>
+      <input id="exName" value="${esc(c.customer.name)}" oninput="state.ext.customer.name=this.value" placeholder="اسم العميل" autocomplete="off"></div>
+    <div class="field"><label>رقم الموبايل</label>
+      <input id="exPhone" value="${esc(c.customer.phone)}" oninput="state.ext.customer.phone=this.value" placeholder="01xxxxxxxxx" inputmode="tel" dir="ltr" style="text-align:start"></div>
+    ${isDlv?`<div class="field"><label>عنوان التوصيل</label>
+      <textarea id="exAddr" rows="2" oninput="state.ext.customer.address=this.value" placeholder="المنطقة، الشارع، رقم العمارة، الدور، علامة مميزة">${esc(c.customer.address)}</textarea></div>`:''}
+    <div class="sep"></div>
+    ${c.items.length ? c.items.map(i=>`
+      <div class="cart-line">
+        <div class="t"><b>${esc(i.name)}</b><small>${money(i.price)}${i.notes?' · '+esc(i.notes):''}</small></div>
+        <div class="qty">
+          <button onclick="extQty('${i.id}',-1)">−</button><b>${i.qty}</b><button onclick="extQty('${i.id}',1)">+</button>
+        </div>
+        <button class="iconbtn" title="ملاحظة" onclick="extLineNote('${i.id}')">${ICO.note}</button>
+      </div>`).join('') : `<div class="empty">اختار أصناف من المنيو.</div>`}
+    <div class="totals">
+      <div><span>الإجمالي</span><span>${money(sub)}</span></div>
+      <div class="grand"><span>المطلوب</span><span>${money(sub+fee)}</span></div>
+    </div>
+    ${isDlv?`<div class="field" style="margin:8px 0 10px"><label>رسوم التوصيل (ج)</label>
+      <input id="exFee" type="number" min="0" step="1" value="${c.fee||0}" oninput="state.ext.fee=this.value"></div>`:''}
+    <div class="field" style="margin-bottom:10px"><label>ملاحظة على الطلب (اختياري)</label>
+      <input id="exNote" value="${esc(c.note||'')}" oninput="state.ext.note=this.value" placeholder="مثال: من غير شطة"></div>
+    <button class="btn gold" style="width:100%" onclick="sendExt()">إرسال للمطبخ</button>
+    <div class="hint" style="margin-top:8px">الطلب بيظهر في شاشة المطبخ زي أوردر الترابيزة، وبيدخل تقرير الطلبات الخارجية.</div>`;
+
+  const ext = db.orders.filter(o => isExternal(o)).slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,12);
+  const stName = s => ({new:'جديد', prep:'في المطبخ', ready:'جاهز', served:'تم التسليم', paid:'مدفوعة', canceled:'ملغي'}[s]||s);
+  $('#extList').innerHTML = `<h3 style="font-size:14px;padding:14px 16px 0;display:flex;justify-content:space-between">
+      آخر الطلبات الخارجية ${ext.length?`<span style="font-size:11px;color:var(--muted);font-weight:700">${ext.length}</span>`:''}</h3>
+    <div class="rbody" style="padding:10px 16px 14px">
+    ${ext.length ? ext.map(o=>`
+      <div class="rrow">
+        <span><span class="tag ${o.type}">${typeName(o)}</span> #${esc(o.code)} — ${esc((o.customer&&o.customer.name)||'من غير اسم')}
+          <small>${esc((o.customer&&o.customer.phone)||'')}${o.customer&&o.customer.address?' · '+esc(o.customer.address):''} · ${stName(o.status)}</small></span>
+        <b>${money(orderMoney(o))}</b>
+        <button class="btn sm ghost" onclick="state.invOrder='${o.id}';go('invoice')">فاتورة</button>
+      </div>`).join('') : `<div class="empty">مفيش طلبات خارجية لسه</div>`}
+    </div>`;
+}
+
+function sendExt(){
+  const c = state.ext;
+  if(!c.items.length){ toast('ضيف أصناف الأول'); return; }
+  const name = (($('#exName')?.value || c.customer.name || '')).trim();
+  const phone = (($('#exPhone')?.value || c.customer.phone || '')).trim();
+  const addr = (($('#exAddr')?.value || c.customer.address || '')).trim();
+  if(!name){ toast('اكتب اسم العميل'); return; }
+  if(phone.replace(/\D/g,'').length < 8){ toast('اكتب رقم موبايل صح'); return; }
+  if(c.type === 'delivery' && addr.length < 5){ toast('اكتب عنوان التوصيل'); return; }
+  const fee = c.type === 'delivery' ? Math.max(0, Number(($('#exFee')?.value || c.fee) || 0)) : 0;
+  const o = {
+    id: uid('o'), code: String(db.settings.counter++), tableId: null,
+    type: c.type, status: 'new', createdAt: Date.now(), sentAt: Date.now(),
+    items: c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
+    note: (($('#exNote')?.value || c.note || '')).trim(),
+    customer: {name, phone, address: addr},
+    deliveryFee: fee, source: 'pos',
+    staffId: session ? session.id : null, staffName: session ? session.name : null
+  };
+  db.orders.push(o);
+  const keepType = c.type, keepCat = c.cat;
+  extReset(); state.ext.type = keepType; state.ext.cat = keepCat;
+  save(); toast('الطلب الخارجي وصل للمطبخ');
+  state.invOrder = o.id; go('kitchen');
+}
+
 /* ---------- KITCHEN ---------- */
 function renderKitchen(){
   const groups = {new:[], prep:[], ready:[]};
   db.orders.filter(o=>groups[o.status]).forEach(o=>groups[o.status].push(o));
-  const tbl = id => { const t = db.tables.find(x=>x.id===id); return t ? 'ترابيزة '+t.name : 'تيك أواي'; };
+  const tbl = o => whereLabel(o);
   const mins = ts => Math.max(0, Math.round((Date.now()-ts)/60000));
   const card = (o, cls, nextLabel, nextStatus) => `
     <div class="kcard ${cls}">
-      <div class="kh"><b>${tbl(o.tableId)} · #${o.code}</b><span>منذ ${mins(o.sentAt||o.createdAt)} د</span></div>
+      <div class="kh"><b>${tbl(o)} · #${o.code}</b><span>منذ ${mins(o.sentAt||o.createdAt)} د</span></div>
+      ${isExternal(o)?`<div class="cust">
+        <span class="tag ${o.type}">${typeName(o)}</span>
+        <b style="margin-inline-start:4px">${esc((o.customer&&o.customer.name)||'من غير اسم')}</b>
+        <a href="tel:${esc((o.customer&&o.customer.phone)||'')}">${esc((o.customer&&o.customer.phone)||'')}</a>
+        ${o.customer&&o.customer.address?`<small>${esc(o.customer.address)}</small>`:''}
+      </div>`:''}
       <ul>${o.items.map(i=>`<li>${i.qty}× ${esc(i.name)}${i.notes?` <span style="color:var(--gold2)">(${esc(i.notes)})</span>`:''}</li>`).join('')}</ul>
       ${o.note?`<div class="note">${esc(o.note)}</div>`:''}
       <div class="acts">
@@ -777,12 +945,12 @@ function renderInvoiceView(){
   $('#invOrder').innerHTML = list.length ? list.map(o=>{
     const t = db.tables.find(x=>x.id===o.tableId);
     const st = {new:'جديد', prep:'في المطبخ', ready:'جاهز', served:'تم التسليم', paid:'مدفوعة'}[o.status]||o.status;
-    return `<option value="${o.id}" ${state.invOrder===o.id?'selected':''}>#${o.code} — ${t?'ترابيزة '+esc(t.name):'تيك أواي'} — ${st}</option>`;
+    return `<option value="${o.id}" ${state.invOrder===o.id?'selected':''}>#${o.code} — ${esc(whereLabel(o))} — ${st}</option>`;
   }).join('') : `<option value="">مفيش أوردرات</option>`;
   const o = db.orders.find(x=>x.id===state.invOrder);
   if(!o){ $('#invoiceWrap').innerHTML = `<div class="empty">مفيش فاتورة. اعمل أوردر الأول من صفحة «أوردر».</div>`; return; }
   const t = db.tables.find(x=>x.id===o.tableId);
-  const {sub, svc, disc, total} = orderTotal(o);
+  const {sub, svc, fee, disc, total} = orderTotal(o);
   const d = new Date(o.createdAt);
   const dateStr = d.toLocaleDateString('ar-EG-u-nu-latn',{day:'2-digit',month:'2-digit',year:'numeric'}) + ' · ' + d.toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'});
   $('#invoiceWrap').innerHTML = `
@@ -790,16 +958,21 @@ function renderInvoiceView(){
       <div class="ih">
         <b>${esc(db.settings.name)}</b>
         <small>فاتورة رقم ${esc(o.code)} · ${dateStr}</small>
-        <small style="display:block;margin-top:4px">${t?'ترابيزة '+esc(t.name):'تيك أواي'} · واتساب ${esc(db.settings.phone)}</small>
+        <small style="display:block;margin-top:4px">${esc(whereLabel(o))} · واتساب ${esc(db.settings.phone)}</small>
         ${o.staffName?`<small style="display:block;margin-top:4px">الويتر: ${esc(o.staffName)}</small>`:''}
       </div>
+      ${isExternal(o)&&o.customer?`<div class="cust">
+        <b>${esc(o.customer.name||'')}</b>
+        ${esc(o.customer.phone||'')}${o.customer.address?'<br>'+esc(o.customer.address):''}
+      </div>`:''}
       <table>
         <thead><tr><th>الصنف</th><th>كمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
         <tbody>${o.items.map(i=>`<tr><td>${esc(i.name)}${i.notes?`<div style="font-size:11px;color:#888">${esc(i.notes)}</div>`:''}</td><td>${i.qty}</td><td>${money(i.price)}</td><td>${money(i.price*i.qty)}</td></tr>`).join('')}</tbody>
       </table>
       <div style="margin-top:12px">
         <div class="tr"><span>الإجمالي</span><span>${money(sub)}</span></div>
-        <div class="tr"><span>خدمة ${db.settings.service}%</span><span>${money(svc)}</span></div>
+        ${svc ? `<div class="tr"><span>خدمة ${db.settings.service}%</span><span>${money(svc)}</span></div>` : ''}
+        ${fee ? `<div class="tr"><span>توصيل</span><span>${money(fee)}</span></div>` : ''}
         ${disc ? `<div class="tr"><span>خصم${o.discount.reason ? ' — ' + esc(o.discount.reason) : ''}</span><span>− ${money(disc)}</span></div>` : ''}
         <div class="tr big"><span>المطلوب</span><span>${money(total)}</span></div>
       </div>
@@ -824,10 +997,14 @@ function selectInvoice(id){ state.invOrder = id; renderInvoiceView(); }
 function invoiceText(){
   const o = db.orders.find(x=>x.id===state.invOrder); if(!o) return '';
   const t = db.tables.find(x=>x.id===o.tableId);
-  const {sub, svc, disc, total} = orderTotal(o);
+  const {sub, svc, fee, disc, total} = orderTotal(o);
   const lines = o.items.map(i=>`• ${i.name} × ${i.qty} = ${money(i.price*i.qty)}`);
-  return [`فاتورة ${db.settings.name} — رقم ${o.code}`,`${t?'ترابيزة '+t.name:'تيك أواي'}`, '', ...lines, '',
-    `الإجمالي: ${money(sub)}`, `خدمة ${db.settings.service}%: ${money(svc)}`,
+  return [`فاتورة ${db.settings.name} — رقم ${o.code}`, whereLabel(o),
+    ...(isExternal(o)&&o.customer ? [o.customer.name + ' · ' + o.customer.phone, ...(o.customer.address?[o.customer.address]:[])] : []),
+    '', ...lines, '',
+    `الإجمالي: ${money(sub)}`,
+    ...(svc ? [`خدمة ${db.settings.service}%: ${money(svc)}`] : []),
+    ...(fee ? [`توصيل: ${money(fee)}`] : []),
     ...(disc ? [`خصم: ${money(disc)}`] : []), `المطلوب: ${money(total)}`, '', 'شكرًا لزيارتكم 🙏'].join('\n');
 }
 function sendWhats(){
@@ -1147,6 +1324,13 @@ function renderReports(){
     .slice().sort((a,b)=> b.at - a.at).slice(0,6);
   const openNow = db.orders.filter(o => ['new','prep','ready'].includes(o.status));
   const openTotal = openNow.reduce((a,o)=> a + orderMoney(o), 0);
+  /* الطلبات الخارجية — تقرير لوحده */
+  const extOrders = live.filter(o => isExternal(o));
+  const extDlv = extOrders.filter(o=>o.type==='delivery').reduce((a,o)=> a + orderMoney(o), 0);
+  const extTak = extOrders.filter(o=>o.type==='takeaway').reduce((a,o)=> a + orderMoney(o), 0);
+  const extDlvN = extOrders.filter(o=>o.type==='delivery').length;
+  const extTakN = extOrders.filter(o=>o.type==='takeaway').length;
+  const extFees = extOrders.reduce((a,o)=> a + (Number(o.deliveryFee)||0), 0);
 
   /* أشهر الأصناف */
   const map = {};
@@ -1162,8 +1346,7 @@ function renderReports(){
   /* إجمالي كل ترابيزة */
   const tmap = {};
   live.forEach(o => {
-    const t = db.tables.find(x=>x.id===o.tableId);
-    const k = t ? t.name : 'تيك أواي';
+    const k = whereLabel(o);
     tmap[k] = tmap[k] || {name:k, paid:0, open:0, count:0};
     tmap[k].count++;
     if(o.status === 'paid') tmap[k].paid += orderMoney(o);
@@ -1211,7 +1394,7 @@ function renderReports(){
         <div class="rbody">
           ${trows.length ? trows.map(t=>`
             <div class="rrow">
-              <span>${esc(t.name === 'تيك أواي' ? t.name : 'ترابيزة ' + t.name)}<small>${t.count} أوردر${t.open ? ' · مفتوح ' + money(t.open) : ''}</small></span>
+              <span>${esc(t.name)}<small>${t.count} أوردر${t.open ? ' · مفتوح ' + money(t.open) : ''}</small></span>
               <b>${money(t.paid)}</b>
             </div>`).join('') : `<div class="empty">مفيش أوردرات في اليوم ده</div>`}
         </div>
@@ -1241,6 +1424,22 @@ function renderReports(){
               <span>آخر مطابقة<small>${esc(lastCheck.by)} · ${new Date(lastCheck.at).toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'})}</small></span>
               <b style="color:${Math.abs(lastCheck.diff) < 0.01 ? 'var(--ok)' : '#ffb4ae'}">${Math.abs(lastCheck.diff) < 0.01 ? 'مطابق ✓' : 'فرق ' + money(Math.abs(lastCheck.diff))}</b>
             </div>` : `<div class="hint" style="margin-top:8px">لسه مفيش مطابقة النهارده.</div>`}
+        </div>
+      </div>
+      <div class="card" style="grid-column:1/-1">
+        <h3>الطلبات الخارجية <span>${extOrders.length ? extOrders.length + ' طلب' : ''}</span></h3>
+        <div class="rbody">
+          <div class="stat-row" style="grid-template-columns:repeat(3,1fr);margin-bottom:6px">
+            <div class="stat"><small>دليفري — مبيعات</small><b>${money(extDlv)}</b><small>${extDlvN} طلب</small></div>
+            <div class="stat"><small>تيك أواي — مبيعات</small><b>${money(extTak)}</b><small>${extTakN} طلب</small></div>
+            <div class="stat"><small>رسوم توصيل محصّلة</small><b>${money(extFees)}</b><small>دخل زيادة</small></div>
+          </div>
+          ${extOrders.length ? extOrders.map(o=>`
+            <div class="rrow">
+              <span><span class="tag ${o.type}">${typeName(o)}</span> #${esc(o.code)} — ${esc((o.customer&&o.customer.name)||'من غير اسم')}
+                <small>${esc((o.customer&&o.customer.phone)||'')}${o.customer&&o.customer.address?' · '+esc(o.customer.address):''} · ${o.status==='paid'?'مدفوعة':'مفتوحة'}</small></span>
+              <b>${money(orderMoney(o))}</b>
+            </div>`).join('') : `<div class="empty">مفيش طلبات خارجية في اليوم ده</div>`}
         </div>
       </div>
       <div class="card" style="grid-column:1/-1">
@@ -1291,6 +1490,7 @@ function refresh(){
   if(state.view==='tables') renderTables();
   else if(state.view==='menu') renderMenu();
   else if(state.view==='order') renderPos();
+  else if(state.view==='ext') renderExt();
   else if(state.view==='kitchen') renderKitchen();
   else if(state.view==='invoice') renderInvoiceView();
   else if(state.view==='reports') renderReports();
