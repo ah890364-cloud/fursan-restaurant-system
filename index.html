@@ -895,6 +895,7 @@ function renderGate(){
       <div class="gerr" id="gErr"></div>
       <button class="btn gold" style="width:100%" onclick="doLogin()">دخول</button>`;
   }
+  box.dataset.mode = staff.length ? 'login' : 'first';
   $('#gate').classList.add('on');
   setTimeout(()=>{ const el = $('#gCode'); if(el) el.focus(); }, 120);
 }
@@ -1293,6 +1294,11 @@ function refresh(){
   else if(state.view==='kitchen') renderKitchen();
   else if(state.view==='invoice') renderInvoiceView();
   else if(state.view==='reports') renderReports();
+  const g = $('#gate'), gb = $('#gateBox');
+  if(g && gb && !session && g.classList.contains('on')){
+    const mode = staffList().length ? 'login' : 'first';
+    if(gb.dataset.mode !== mode) renderGate();
+  }
 }
 
 function setSync(st){
