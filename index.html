@@ -587,10 +587,15 @@ function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':
 
 /* ---------- navigation ---------- */
 function buildNav(){
-  $('#tabs').innerHTML = VIEWS.map(v=>`<button data-v="${v.id}" onclick="go('${v.id}')"><span class="ic">${v.ic}</span>${v.label}</button>`).join('');
-  $('#bnav').innerHTML = VIEWS.map(v=>`<button data-v="${v.id}" onclick="go('${v.id}')"><span class="ic">${v.ic}</span>${v.label}</button>`).join('');
+  const list = VIEWS.filter(v => canView(v.id));
+  const html = list.map(v=>`<button data-v="${v.id}" onclick="go('${v.id}')"><span class="ic">${v.ic}</span>${v.label}</button>`).join('');
+  $('#tabs').innerHTML = html;
+  const b = $('#bnav');
+  b.innerHTML = html;
+  b.style.gridTemplateColumns = 'repeat(' + Math.max(1, list.length) + ',1fr)';
 }
 function go(v){
+  if(!canView(v)) v = (ROLE_VIEWS[(session && session.role)] || ['tables'])[0];
   state.view = v;
   $$('.view').forEach(el=>el.classList.toggle('on', el.id === 'view-'+v));
   $$('#tabs button, #bnav button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
@@ -1026,17 +1031,35 @@ function markPaid(id){
 
 
 
-/* ---------- STAFF / LOGIN ---------- */
-const STAFF_KEY = 'fursan_staff';
-let gatePick = null;
-let session = null;
-try{ session = JSON.parse(localStorage.getItem(STAFF_KEY) || 'null'); }catch(e){ session = null; }
+/* ---------- AUTH (Firebase: إيميل وباسورد + عضوية بالمطعم) ---------- */
+const ROLE_NAME = {owner:'صاحب المطعم', manager:'مدير', cashier:'كاشير', kitchen:'مطبخ', waiter:'ويتر'};
+const ROLE_VIEWS = {
+  owner:  ['tables','order','ext','kitchen','invoice','reports','menu'],
+  manager:['tables','order','ext','kitchen','invoice','reports','menu'],
+  cashier:['tables','order','ext','invoice','reports'],
+  waiter: ['tables','order','ext'],
+  kitchen:['kitchen']
+};
+let session = null;      // {id, name, role, email}
+let member = null;       // مستند members/{uid}
+let currentUser = null;
+let authMod = null, auth = null, fbApp = null, FS = null, DB = null;
+let joinToken = null;    // دعوة في اللينك
+let authMode = 'login';
 
-function staffList(){ return Array.isArray(db.settings.staff) ? db.settings.staff : []; }
-function roleName(r){ return r==='manager' ? 'مدير' : (r==='cashier' ? 'كاشير' : (r==='kitchen' ? 'مطبخ' : 'ويتر')); }
-function saveSession(){
-  try{ session ? localStorage.setItem(STAFF_KEY, JSON.stringify(session)) : localStorage.removeItem(STAFF_KEY); }catch(e){}
-  applySession();
+function canView(v){ return !session || (ROLE_VIEWS[session.role] || ['tables']).includes(v); }
+function isOwner(){ return !!session && (session.role === 'owner' || session.role === 'manager'); }
+function newRestCode(){
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c = 'FRS-';
+  for(let i=0;i<4;i++) c += A[Math.floor(Math.random()*A.length)];
+  return c;
+}
+function randToken(){
+  const A = 'abcdefghijkmnopqrstuvwxyz23456789';
+  let s = '';
+  for(let i=0;i<24;i++) s += A[Math.floor(Math.random()*A.length)];
+  return s;
 }
 async function hashCode(v){
   const raw = String(v || '').trim();
@@ -1047,143 +1070,323 @@ async function hashCode(v){
 }
 function applySession(){
   const chip = $('#whoChip');
-  if(chip) chip.textContent = session ? session.name : 'دخول';
+  if(chip) chip.textContent = session ? (session.name || 'حسابي') : 'دخول';
 }
-function showGate(){ renderGate(); }
+function showGate(){ renderGate(); $('#gate').classList.add('on'); }
 function hideGate(){ $('#gate').classList.remove('on'); }
 
 function renderGate(){
-  const staff = staffList();
   const box = $('#gateBox');
-  if(!staff.length){
-    box.innerHTML = `<h3>أول تشغيل — حساب المدير</h3>
-      <p>اعمل حساب المدير بكود خاص بيك. الكود ده اللي بيسمح بالإلغاء والخصم، وبيتعمل مرة واحدة بس.</p>
-      <div class="field"><label>اسم المدير</label><input id="gName" placeholder="اكتب اسمك" autocomplete="off"></div>
-      <div class="field"><label>كود المدير (٤ أرقام أو أكتر)</label>
-        <input id="gCode" class="code-in" type="password" inputmode="numeric" maxlength="8" placeholder="••••"></div>
+  if(joinToken){
+    box.innerHTML = `<h3>دعوة للانضمام</h3>
+      <p>انت داخل على مطعم بدعوة. اعمل حسابك بنفس الإيميل اللي اتبعتت عليه الدعوة.</p>
+      <div class="field"><label>الاسم</label><input id="gName" placeholder="اسمك" autocomplete="off"></div>
+      <div class="field"><label>الإيميل</label><input id="gEmail" type="email" inputmode="email" dir="ltr" style="text-align:start" autocomplete="email"></div>
+      <div class="field"><label>الباسورد (٦ حروف على الأقل)</label><input id="gPass" type="password" autocomplete="new-password"></div>
       <div class="gerr" id="gErr"></div>
-      <button class="btn gold" style="width:100%" onclick="createManager()">إنشاء حساب المدير</button>`;
+      <button class="btn gold" style="width:100%" onclick="doJoinSignup()">إنشاء الحساب والانضمام</button>
+      <div class="sep"></div>
+      <button class="btn ghost" style="width:100%" onclick="joinToken=null;renderGate()">عندي حساب بالفعل</button>`;
+  } else if(authMode === 'signup'){
+    box.innerHTML = `<h3>مطعم جديد</h3>
+      <p>اعمل حساب مطعمك بإيميل وباسورد. بياناتك معزولة عن أي مطعم تاني، ومحدش يقدر يقراها غيرك انت وعمالك.</p>
+      <div class="field"><label>اسم المطعم</label><input id="gRest" placeholder="مثال: مطعم الفرسان" autocomplete="organization"></div>
+      <div class="field"><label>اسمك</label><input id="gName" placeholder="اسم صاحب المطعم" autocomplete="name"></div>
+      <div class="field"><label>الإيميل</label><input id="gEmail" type="email" inputmode="email" dir="ltr" style="text-align:start" autocomplete="email"></div>
+      <div class="field"><label>الباسورد (٦ حروف على الأقل)</label><input id="gPass" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>عندك كود مطعم قديم؟ (اختياري)</label><input id="gRestCode" placeholder="FRS-XXXX" dir="ltr" style="text-align:start;text-transform:uppercase"></div>
+      <div class="gerr" id="gErr"></div>
+      <button class="btn gold" style="width:100%" onclick="doSignup()">إنشاء الحساب</button>
+      <div class="sep"></div>
+      <button class="btn ghost" style="width:100%" onclick="authMode='login';renderGate()">عندي حساب — دخول</button>`;
   } else {
     box.innerHTML = `<h3>تسجيل الدخول</h3>
-      <p>اختار اسمك وحط الكود بتاعك. كل أوردر بيتسجل باسم اللي عمله.</p>
-      <div class="who-grid">${staff.map(s=>`<button class="${gatePick===s.id?'on':''}" onclick="pickStaff('${s.id}')">${esc(s.name)}</button>`).join('')}</div>
-      <div class="field"><label>الكود</label>
-        <input id="gCode" class="code-in" type="password" inputmode="numeric" maxlength="8" placeholder="••••" onkeydown="if(event.key==='Enter')doLogin()"></div>
+      <p>ادخل بإيميلك وباسوردك. كل مطعم على حسابه، وكل عامل بيدخل بحسابه ودوره.</p>
+      <div class="field"><label>الإيميل</label><input id="gEmail" type="email" inputmode="email" dir="ltr" style="text-align:start" autocomplete="email"></div>
+      <div class="field"><label>الباسورد</label><input id="gPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
       <div class="gerr" id="gErr"></div>
-      <button class="btn gold" style="width:100%" onclick="doLogin()">دخول</button>`;
+      <button class="btn gold" style="width:100%" onclick="doLogin()">دخول</button>
+      <div class="sep"></div>
+      <button class="btn ghost" style="width:100%" onclick="authMode='signup';renderGate()">مطعم جديد — اعمل حساب</button>
+      <div class="hint" style="margin-top:10px;text-align:center">معاك دعوة من مطعم؟ افتح لينك الدعوة اللي وصللك.</div>`;
   }
-  box.dataset.mode = staff.length ? 'login' : 'first';
-  $('#gate').classList.add('on');
-  setTimeout(()=>{ const el = $('#gCode'); if(el) el.focus(); }, 120);
-}
-function pickStaff(id){
-  gatePick = id;
-  $$('#gateBox .who-grid button').forEach(b=>b.classList.remove('on'));
-  const btns = $$('#gateBox .who-grid button');
-  const idx = staffList().findIndex(s=>s.id===id);
-  if(btns[idx]) btns[idx].classList.add('on');
-  const el = $('#gCode'); if(el){ el.value=''; el.focus(); }
+  box.dataset.mode = joinToken ? 'join' : authMode;
+  setTimeout(()=>{ const el = $('#gEmail') || $('#gName'); if(el) el.focus(); }, 120);
 }
 function gateErr(msg){ const e = $('#gErr'); if(e) e.textContent = msg; }
+function authErrText(e){
+  const c = (e && e.code) || '';
+  if(c.indexOf('email-already-in-use') >= 0) return 'الإيميل ده متسجل بالفعل — جرّب تدخل بيه';
+  if(c.indexOf('invalid-email') >= 0) return 'الإيميل مش مظبوط';
+  if(c.indexOf('weak-password') >= 0) return 'الباسورد ضعيف — ٦ حروف على الأقل';
+  if(c.indexOf('wrong-password') >= 0 || c.indexOf('invalid-credential') >= 0 || c.indexOf('user-not-found') >= 0) return 'الإيميل أو الباسورد غلط';
+  if(c.indexOf('too-many-requests') >= 0) return 'محاولات كتير — استنى شوية وجرّب تاني';
+  if(c.indexOf('network') >= 0) return 'النت مش شغال — جرّب تاني';
+  return 'حصلت مشكلة: ' + ((e && e.message) || c || 'جرّب تاني');
+}
 
-async function createManager(){
-  const name = ($('#gName')?.value || '').trim();
-  const code = ($('#gCode')?.value || '').trim();
-  if(!name){ gateErr('اكتب الاسم'); return; }
-  if(code.length < 4){ gateErr('الكود ٤ أرقام على الأقل'); return; }
-  const staff = staffList();
-  if(staff.some(s => s.role === 'manager')){ gateErr('فيه مدير بالفعل على المطعم ده'); return; }
-  const member = {id: uid('s'), name, code: await hashCode(code), role: 'manager'};
-  db.settings.staff = staff.concat([member]);
-  save();
-  session = {id: member.id, name: member.name, role: member.role};
-  saveSession(); hideGate(); toast('أهلًا ' + name);
-  refresh();
+async function bootAuth(){
+  try{
+    const appMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js');
+    authMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js');
+    FS = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js');
+    fbApp = appMod.initializeApp(CFG.firebase);
+    DB = FS.getFirestore(fbApp);
+    auth = authMod.getAuth(fbApp);
+    const q = new URLSearchParams(location.search);
+    joinToken = (q.get('invite') || '').trim() || null;
+    authMod.onAuthStateChanged(auth, u => { onUser(u).catch(e => { console.warn('onUser', e); }); });
+  }catch(e){
+    console.warn('auth boot', e);
+    renderGate(); showGate();
+  }
+}
+
+async function onUser(user){
+  currentUser = user || null;
+  if(!user){ session = null; member = null; cloud.code = null; renderGate(); showGate(); return; }
+  let snap = null;
+  try{ snap = await FS.getDoc(FS.doc(DB, 'members', user.uid)); }catch(e){ console.warn('member read', e); }
+  if(!snap || !snap.exists()){
+    member = null; session = null;
+    if(joinToken) renderGate(); else { joinToken = joinToken || null; renderGate(); }
+    showGate();
+    return;
+  }
+  member = snap.data();
+  session = {id: user.uid, name: member.name || user.email, role: member.role || 'waiter', email: user.email};
+  let lastRid = null;
+  try{ lastRid = localStorage.getItem('fursan_rid'); }catch(e){}
+  if(lastRid !== member.rid){
+    db = seedData(); db.orders = []; saveLocal();
+    try{ localStorage.setItem('fursan_rid', member.rid); }catch(e){}
+  }
+  hideGate(); applySession(); buildNav();
+  if(cloud.code !== member.rid){
+    cloud.code = member.rid;
+    try{ localStorage.setItem(CODE_KEY, member.rid); }catch(e){}
+  }
+  if(!state.view || !canView(state.view)) state.view = (ROLE_VIEWS[session.role] || ['tables'])[0];
+  go(state.view);
+  connectCloud();
 }
 
 async function doLogin(){
-  const staff = staffList();
-  const pick = gatePick || (staff.length === 1 ? staff[0].id : null);
-  const code = ($('#gCode')?.value || '').trim();
-  if(!pick){ gateErr('اختار اسمك الأول'); return; }
-  if(!code){ gateErr('حط الكود'); return; }
-  const member = staff.find(s => s.id === pick);
-  if(!member){ gateErr('مفيش عامل بالاسم ده'); return; }
-  const h = await hashCode(code);
-  if(h !== member.code){ gateErr('الكود غلط'); return; }
-  session = {id: member.id, name: member.name, role: member.role};
-  gatePick = null; saveSession(); hideGate();
-  toast('أهلًا ' + member.name);
-  refresh();
+  const email = ($('#gEmail')?.value || '').trim();
+  const pass = ($('#gPass')?.value || '');
+  if(!email || !pass){ gateErr('اكتب الإيميل والباسورد'); return; }
+  try{
+    gateErr('');
+    await authMod.signInWithEmailAndPassword(auth, email, pass);
+  }catch(e){ gateErr(authErrText(e)); }
 }
 
-function logout(){
-  session = null; saveSession(); closeModal(); renderGate();
+async function doSignup(){
+  const rest = ($('#gRest')?.value || '').trim();
+  const name = ($('#gName')?.value || '').trim();
+  const email = ($('#gEmail')?.value || '').trim();
+  const pass = ($('#gPass')?.value || '');
+  const oldCode = (($('#gRestCode')?.value || '').trim().toUpperCase()) || '';
+  if(!rest){ gateErr('اكتب اسم المطعم'); return; }
+  if(!name){ gateErr('اكتب اسمك'); return; }
+  if(!email){ gateErr('اكتب الإيميل'); return; }
+  if(pass.length < 6){ gateErr('الباسورد ٦ حروف على الأقل'); return; }
+  let cred;
+  try{
+    gateErr('');
+    cred = await authMod.createUserWithEmailAndPassword(auth, email, pass);
+  }catch(e){ gateErr(authErrText(e)); return; }
+  const uid = cred.user.uid;
+  const rid = oldCode || newRestCode();
+  try{
+    if(oldCode){
+      await FS.updateDoc(FS.doc(DB, 'restaurants', rid), {ownerUid: uid});
+    }else{
+      const seed = seedData();
+      const settings = Object.assign({}, seed.settings, {name: rest, phone: '', service: 12, counter: 1001, vat: 14, trn: '', mapsUrl: ''});
+      await FS.setDoc(FS.doc(DB, 'restaurants', rid), {
+        code: rid, ownerUid: uid, cats: seed.cats, menu: seed.menu, tables: seed.tables,
+        settings, updatedAt: Date.now()
+      });
+    }
+    await FS.setDoc(FS.doc(DB, 'members', uid), {uid, rid, role: 'owner', name, email, at: Date.now()});
+  }catch(e){
+    console.warn('signup write', e);
+    gateErr('اتعمل الحساب بس المطعم مش اتسجل: ' + (e.code || e.message || ''));
+  }
+}
+
+async function doJoinSignup(){
+  const name = ($('#gName')?.value || '').trim();
+  const email = ($('#gEmail')?.value || '').trim();
+  const pass = ($('#gPass')?.value || '');
+  if(!email){ gateErr('اكتب الإيميل اللي جاتلك عليه الدعوة'); return; }
+  if(pass.length < 6){ gateErr('الباسورد ٦ حروف على الأقل'); return; }
+  let inv;
+  try{
+    const snap = await FS.getDoc(FS.doc(DB, 'invites', joinToken));
+    if(!snap.exists()){ gateErr('الدعوة دي مش موجودة — اطلب دعوة جديدة'); return; }
+    inv = snap.data();
+    if(inv.used){ gateErr('الدعوة دي اتستخدمت قبل كده'); return; }
+    if(inv.email && inv.email.toLowerCase() !== email.toLowerCase()){ gateErr('الدعوة اتبعتت على إيميل تاني: ' + inv.email); return; }
+  }catch(e){ gateErr('مش عارف أقرا الدعوة — جرّب تاني'); return; }
+  let cred;
+  try{
+    gateErr('');
+    cred = await authMod.createUserWithEmailAndPassword(auth, email, pass);
+  }catch(e){
+    if((e.code||'').indexOf('email-already-in-use') >= 0){
+      try{ cred = await authMod.signInWithEmailAndPassword(auth, email, pass); }
+      catch(e2){ gateErr(authErrText(e2)); return; }
+    } else { gateErr(authErrText(e)); return; }
+  }
+  try{
+    await FS.setDoc(FS.doc(DB, 'members', cred.user.uid), {
+      uid: cred.user.uid, rid: inv.rid, role: inv.role, name: name || inv.name || email,
+      email, inviteId: joinToken, at: Date.now()
+    });
+    await FS.updateDoc(FS.doc(DB, 'invites', joinToken), {used: true, usedBy: cred.user.uid, usedAt: Date.now()});
+    joinToken = null;
+  }catch(e){ gateErr('الانضمام مش تم: ' + (e.code || e.message || '')); }
+}
+
+async function logout(){
+  closeModal();
+  try{ if(auth) await authMod.signOut(auth); }catch(e){}
+  session = null; member = null; applySession();
   toast('تم تسجيل الخروج');
 }
 
 function openWho(){
-  if(!session){ renderGate(); return; }
-  const isMgr = session.role === 'manager';
+  if(!session){ renderGate(); showGate(); return; }
   $('#modalBox').innerHTML = `<h3>${esc(session.name)}</h3>
-    <p class="syncnote">الدور: ${roleName(session.role)}</p>
+    <p class="syncnote">${ROLE_NAME[session.role] || session.role}${db.settings && db.settings.name ? ' · ' + esc(db.settings.name) : ''}<br>${esc(session.email || '')}</p>
     <div class="modal-acts" style="flex-direction:column">
-      ${isMgr ? `<button class="btn gold" onclick="openStaff()">إدارة العمال</button>` : ''}
+      ${isOwner() ? `<button class="btn gold" onclick="openStaff()">العمال والدعوات</button>
+      <button class="btn ghost" onclick="openSettings()">إعدادات المطعم</button>` : ''}
       <button class="btn ghost" onclick="logout()">تسجيل الخروج</button>
       <button class="btn ghost" onclick="closeModal()">إغلاق</button>
     </div>`;
   showModal();
 }
 
-function openStaff(){
-  if(!session || session.role !== 'manager'){ toast('الكود ده للمدير بس'); return; }
-  const staff = staffList();
+/* ---------- العمال ---------- */
+async function openStaff(){
+  if(!isOwner()){ toast('الشاشة دي لصاحب المطعم'); return; }
+  $('#modalBox').innerHTML = `<h3>العمال</h3><p class="syncnote">بيتقرا من السيرفر…</p>`;
+  showModal();
+  let list = [];
+  try{
+    const q = FS.query(FS.collection(DB, 'members'), FS.where('rid', '==', member.rid));
+    const snap = await FS.getDocs(q);
+    snap.forEach(d => list.push(Object.assign({uid: d.id}, d.data())));
+  }catch(e){ console.warn('staff list', e); }
+  list.sort((a,b)=> (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0));
+  const links = (Array.isArray(db.settings.staffInvites) ? db.settings.staffInvites : []).filter(i => !i.used);
   $('#modalBox').innerHTML = `<h3>العمال</h3>
-    <div class="syncnote">كل عامل ليه كود. الأوردر بيتسجل باسمه، والتقارير بتوريك شغل كل واحد.</div>
-    ${staff.map(s=>`<div class="staffrow">
-      <div class="nm">${esc(s.name)}<small>${roleName(s.role)} · كود محفوظ</small></div>
-      ${s.role==='manager' ? '' : `<button class="btn danger sm" onclick="delStaff('${s.id}')">حذف</button>`}
-    </div>`).join('')}
+    <p class="syncnote">كل عامل بيدخل بإيميله وباسورده من الشاشة الأولى. الدور هو اللي بيحدد يشوف إيه.</p>
+    ${list.map(s=>`<div class="staffrow">
+      <div class="nm">${esc(s.name || s.email || '')}<small>${ROLE_NAME[s.role] || s.role} · ${esc(s.email || '')}</small></div>
+      ${s.role === 'owner' ? '' : `<button class="btn danger sm" onclick="delStaff('${s.uid}')">حذف</button>`}
+    </div>`).join('') || `<div class="empty">مفيش عمال لسه</div>`}
     <div class="sep"></div>
-    <div class="field"><label>اسم العامل الجديد</label><input id="sName" placeholder="مثال: محمد" autocomplete="off"></div>
-    <div class="row2">
-      <div class="field"><label>الكود</label><input id="sCode" type="password" inputmode="numeric" maxlength="8" placeholder="••••"></div>
-      <div class="field"><label>الدور</label><select id="sRole">
-        <option value="waiter">ويتر</option><option value="kitchen">مطبخ</option><option value="cashier">كاشير</option>
-      </select></div>
-    </div>
+    <div class="field"><label>اسم العامل</label><input id="sName" placeholder="مثال: محمد" autocomplete="off"></div>
+    <div class="field"><label>إيميله</label><input id="sEmail" type="email" inputmode="email" dir="ltr" style="text-align:start" placeholder="name@mail.com"></div>
+    <div class="field"><label>دوره</label><select id="sRole">
+      <option value="waiter">ويتر — ترابيزات وأوردر</option>
+      <option value="cashier">كاشير — أوردر وفاتورة وتقارير</option>
+      <option value="kitchen">مطبخ — شاشة المطبخ بس</option>
+      <option value="manager">مدير — كل حاجة زي صاحب المطعم</option>
+    </select></div>
     <div class="gerr" id="sErr"></div>
     <div class="modal-acts">
-      <button class="btn gold" onclick="addStaff()">إضافة</button>
+      <button class="btn gold" onclick="addStaff()">اعمل دعوة</button>
       <button class="btn ghost" onclick="closeModal()">إغلاق</button>
-    </div>`;
-  showModal();
+    </div>
+    ${links.length ? `<div class="sep"></div><div class="hint">دعوات مفتوحة:</div>` + links.map(i=>`
+      <div class="staffrow"><div class="nm">${esc(i.name)} · ${ROLE_NAME[i.role] || i.role}<small>${esc(i.email)}</small></div>
+      <button class="btn ghost sm" onclick="copyTxt('${esc(inviteLink(i.token))}')">نسخ اللينك</button></div>`).join('') : ''}`;
+}
+
+function inviteLink(token){
+  const u = new URL(location.href);
+  u.search = ''; u.hash = '';
+  u.searchParams.set('invite', token);
+  return u.toString();
 }
 
 async function addStaff(){
   const name = ($('#sName')?.value || '').trim();
-  const code = ($('#sCode')?.value || '').trim();
+  const email = (($('#sEmail')?.value || '').trim()).toLowerCase();
   const role = $('#sRole')?.value || 'waiter';
   const err = $('#sErr');
   if(!name){ if(err) err.textContent = 'اكتب الاسم'; return; }
-  if(code.length < 4){ if(err) err.textContent = 'الكود ٤ أرقام على الأقل'; return; }
-  const staff = staffList();
-  if(staff.some(s => s.name.trim() === name)){ if(err) err.textContent = 'فيه عامل بنفس الاسم'; return; }
-  db.settings.staff = staff.concat([{id: uid('s'), name, code: await hashCode(code), role}]);
-  save(); toast('تمت إضافة ' + name); openStaff();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ if(err) err.textContent = 'اكتب إيميل صح'; return; }
+  const token = randToken();
+  try{
+    await FS.setDoc(FS.doc(DB, 'invites', token), {
+      rid: member.rid, role, name, email, used: false, by: session.name, at: Date.now()
+    });
+  }catch(e){ if(err) err.textContent = 'الدعوة مش اتعملت: ' + (e.code || e.message || ''); return; }
+  const list = (Array.isArray(db.settings.staffInvites) ? db.settings.staffInvites : []).concat([{token, name, email, role, used:false}]);
+  db.settings.staffInvites = list.slice(-20);
+  save();
+  toast('الدعوة جاهزة — ابعت اللينك لـ ' + name);
+  openStaff();
 }
 
-function delStaff(id){
-  const s = staffList().find(x => x.id === id); if(!s) return;
-  if(!confirm('حذف ' + s.name + '؟ الأوردرات القديمة هتفضل باسمه في التقارير.')) return;
-  db.settings.staff = staffList().filter(x => x.id !== id);
-  save(); toast('تم الحذف'); openStaff();
+async function delStaff(uid){
+  const u = uid;
+  if(!confirm('حذف العامل ده؟ هيفقد الدخول على المطعم فورًا.')) return;
+  try{ await FS.deleteDoc(FS.doc(DB, 'members', u)); toast('تم الحذف'); }
+  catch(e){ toast('مش تم: ' + (e.code || '')); }
+  openStaff();
+}
+
+/* ---------- إعدادات المطعم ---------- */
+function openSettings(){
+  if(!isOwner()){ toast('الإعدادات لصاحب المطعم'); return; }
+  const s = db.settings || {};
+  $('#modalBox').innerHTML = `<h3>إعدادات المطعم</h3>
+    <div class="field"><label>اسم المطعم (اللي بيطبع على الفاتورة)</label><input id="stName" value="${esc(s.name||'')}"></div>
+    <div class="field"><label>رقم واتساب المطعم</label><input id="stPhone" value="${esc(s.phone||'')}" dir="ltr" style="text-align:start" inputmode="tel"></div>
+    <div class="row2">
+      <div class="field"><label>خدمة الصالة %</label><input id="stService" type="number" min="0" step="1" value="${Number(s.service)||0}"></div>
+      <div class="field"><label>ض.ق.م %</label><input id="stVat" type="number" min="0" step="1" value="${s.vat===undefined?14:Number(s.vat)}"></div>
+    </div>
+    <div class="field"><label>الرقم الضريبي (للفاتورة الضريبية)</label><input id="stTrn" value="${esc(s.trn||'')}" dir="ltr" style="text-align:start" placeholder="رقم التسجيل الضريبي"></div>
+    <div class="field"><label>لينك تقييم جوجل ماب</label><input id="stMaps" value="${esc(s.mapsUrl||'')}" dir="ltr" style="text-align:start" placeholder="https://maps.app.goo.gl/..."></div>
+    <div class="field"><label>كود المدير (٤ أرقام) — للخصم والإلغاء</label><input id="stPin" type="password" inputmode="numeric" maxlength="8" placeholder="${s.managerPin?'محفوظ — اكتب غيره لو عايز':'لسه مفيش'}"></div>
+    <div class="gerr" id="stErr"></div>
+    <div class="modal-acts">
+      <button class="btn gold" onclick="saveSettings()">حفظ</button>
+      <button class="btn ghost" onclick="closeModal()">إغلاق</button>
+    </div>`;
+  showModal();
+}
+async function saveSettings(){
+  const err = $('#stErr');
+  const name = ($('#stName')?.value || '').trim();
+  if(!name){ if(err) err.textContent = 'اسم المطعم مطلوب'; return; }
+  db.settings.name = name;
+  db.settings.phone = ($('#stPhone')?.value || '').trim();
+  db.settings.service = Math.max(0, Number($('#stService')?.value) || 0);
+  db.settings.vat = Math.max(0, Number($('#stVat')?.value) || 0);
+  db.settings.trn = ($('#stTrn')?.value || '').trim();
+  db.settings.mapsUrl = ($('#stMaps')?.value || '').trim();
+  const pin = ($('#stPin')?.value || '').trim();
+  if(pin){
+    if(pin.length < 4){ if(err) err.textContent = 'كود المدير ٤ أرقام على الأقل'; return; }
+    db.settings.managerPin = await hashCode(pin);
+  }
+  save(); closeModal(); toast('تم حفظ الإعدادات'); refresh();
 }
 
 
-/* ---------- MANAGER CODE GATE ---------- */
+/* ---------- MANAGER CODE GATE (صاحب المطعم أو كود المدير) ---------- */
 function requireManager(title, note, cb){
-  if(session && session.role === 'manager'){ cb({name: session.name}); return; }
+  if(isOwner()){ cb({name: session.name}); return; }
+  if(!db.settings.managerPin){ toast('الإلغاء والخصم لصاحب المطعم أو المدير'); return; }
   $('#modalBox').innerHTML = `<h3>${esc(title)}</h3>
     <p class="syncnote">${esc(note || '')}</p>
     <div class="field"><label>كود المدير</label>
@@ -1197,11 +1400,10 @@ function requireManager(title, note, cb){
 async function checkManager(){
   const code = ($('#mCode')?.value || '').trim();
   const h = await hashCode(code);
-  const mgr = staffList().find(s => s.role === 'manager' && s.code === h);
   const cb = window.__afterManager;
-  if(!mgr){ const e = $('#mErr'); if(e) e.textContent = 'الكود غلط'; return; }
+  if(h !== db.settings.managerPin){ const e = $('#mErr'); if(e) e.textContent = 'الكود غلط'; return; }
   window.__afterManager = null; closeModal();
-  if(cb) cb({name: mgr.name});
+  if(cb) cb({name: session ? session.name : 'مدير'});
 }
 
 /* ---------- CANCEL ---------- */
@@ -1496,7 +1698,7 @@ function refresh(){
   else if(state.view==='reports') renderReports();
   const g = $('#gate'), gb = $('#gateBox');
   if(g && gb && !session && g.classList.contains('on')){
-    const mode = staffList().length ? 'login' : 'first';
+    const mode = joinToken ? 'join' : authMode;
     if(gb.dataset.mode !== mode) renderGate();
   }
 }
@@ -1525,6 +1727,12 @@ function cloudPush(){
   if(mk !== cloud.lastMeta){
     cloud.lastMeta = mk;
     M.setDoc(M.doc(F,'restaurants',code), Object.assign(metaCore(), {updatedAt: Date.now()})).catch(e=>console.warn('push meta', e));
+    M.setDoc(M.doc(F,'publicMenu',code), {
+      name: db.settings.name || '', cats: db.cats,
+      menu: db.menu.map(m=>({id:m.id, name:m.name, price:m.price, desc:m.desc||'', cat:m.cat, ic:m.ic||''})),
+      tables: db.tables.map(t=>({id:t.id, name:t.name})),
+      updatedAt: Date.now()
+    }).catch(e=>console.warn('push public menu', e));
   }
   const cur = {};
   db.orders.forEach(o => { cur[o.id] = stable(o); });
@@ -1548,10 +1756,8 @@ async function connectCloud(){
   setSync('connecting');
   if(!CFG.firebase){ setSync('offline'); return; }
   try{
-    const appMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js');
-    const fsMod  = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js');
-    const app = appMod.initializeApp(CFG.firebase);
-    const F = fsMod.getFirestore(app);
+    const fsMod = FS, F = DB;
+    if(!fsMod || !F){ setSync('offline'); return; }
     cloud.fs = {mod:fsMod, db:F};
     const code = cloud.code;
 
@@ -1625,14 +1831,9 @@ async function copyTxt(t){
 function openSync(){
   if(!cloud.code){
     $('#modalBox').innerHTML = `<h3>ربط الأجهزة</h3>
-      <p class="syncnote">دلوقتي الجهاز ده شغال لوحده. اربط الويتر والمطبخ والكاشير بكود واحد، والطلب يظهر على كل الأجهزة في نفس اللحظة.</p>
-      <div class="field"><label>عندك كود مطعم؟</label>
-        <input id="joinCode" placeholder="FRS-1234" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:2px;direction:ltr;text-align:center"></div>
-      <button class="btn gold" style="width:100%" onclick="joinByCode()">ربط بالكود</button>
-      <div class="sep"></div>
-      <button class="btn ghost" style="width:100%" onclick="createCode()">اعمل كود جديد للمطعم</button>`;
+      <p class="syncnote">سجّل دخول بحساب المطعم الأول، وبعدها اللينك ده بيفتح على نفس المطعم على أي جهاز.</p>
+      <div class="modal-acts"><button class="btn gold" onclick="closeModal()">تمام</button></div>`;
     showModal();
-    setTimeout(()=>{ const el = $('#joinCode'); if(el) el.focus(); }, 80);
     return;
   }
   const stTxt = cloud.online ? 'متصل بالسيرفر' : 'بيتصل…';
@@ -1651,10 +1852,7 @@ function openSync(){
       <div class="hint" style="margin-top:6px">دوس على اسم الشاشة عشان تنسخ لينكها.</div>
     </div>
     <div class="sep"></div>
-    <div style="display:flex;gap:8px;align-items:center">
-      <span class="hint" style="flex:1">الحالة: ${stTxt}</span>
-      <button class="btn danger sm" onclick="leaveCloud()">فك الربط من الجهاز ده</button>
-    </div>`;
+    <div class="hint">الحالة: ${stTxt} · الجهاز ده مربوط بحساب ${esc(session ? session.email : '')}</div>`;
   showModal();
 }
 
@@ -1714,6 +1912,7 @@ function bootCloud(){
 buildNav();
 $('#view-menu .toolbar').insertAdjacentHTML('beforeend', `<button class="btn ghost" onclick="resetDemo()" title="استعادة بيانات الديمو">إعادة ضبط</button>`);
 function resetDemo(){
+  if(!isOwner()){ toast('إعادة الضبط لصاحب المطعم'); return; }
   const msg = cloud.code
     ? 'ده هيمسح بيانات المطعم على كل الأجهزة ويرجّع بيانات الديمو. تمام؟'
     : 'هيتم مسح كل التعديلات وترجيع بيانات الديمو الأصلية. تمام؟';
@@ -1725,8 +1924,8 @@ setInterval(()=>{ if(state.view==='kitchen') renderKitchen(); }, 30000);
 const qv = new URLSearchParams(location.search).get('v');
 go(VIEWS.some(v=>v.id===qv) ? qv : 'tables');
 applySession();
-if(!session) renderGate();
-bootCloud();
+renderGate();
+bootAuth();
 </script>
 </body>
 </html>
