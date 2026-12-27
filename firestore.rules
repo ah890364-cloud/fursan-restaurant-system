@@ -1,0 +1,94 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myDoc() { return /databases/$(database)/documents/members/$(request.auth.uid); }
+    function isMemberOf(rid) {
+      return signedIn()
+        && exists(myDoc())
+        && get(myDoc()).data.rid == rid;
+    }
+    function isOwnerOf(rid) {
+      return isMemberOf(rid) && get(myDoc()).data.role == 'owner';
+    }
+
+    // بيانات المطعم: قراءة وكتابة لأعضائه بس
+    match /restaurants/{rid} {
+      allow read: if isMemberOf(rid);
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.code == rid
+        && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings']);
+      allow update: if isOwnerOf(rid)
+        || (signedIn()
+            && !('ownerUid' in resource.data)
+            && request.resource.data.ownerUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid']));
+      allow delete: if false;
+
+      // الطلبات: الأعضاء بس + طلبات المنيو بالـ QR من الزوار (إنشاء بس)
+      match /orders/{oid} {
+        allow read: if isMemberOf(rid);
+        allow create: if isMemberOf(rid)
+          || (signedIn()
+              && request.auth.token.firebase.sign_in_provider == 'anonymous'
+              && request.resource.data.source == 'qr'
+              && request.resource.data.status == 'new'
+              && request.resource.data.rid == rid
+              && request.resource.data.items.size() <= 60);
+        allow update, delete: if isMemberOf(rid);
+      }
+    }
+
+    // منيو عام للقراءة بس (صفحة QR للعميل) — مفيش أي بيانات مالية أو عمال
+    match /publicMenu/{rid} {
+      allow read: if true;
+      allow write: if isMemberOf(rid);
+    }
+
+    // عضوية المستخدم في مطعم واحد
+    match /members/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid));
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && (
+          (request.resource.data.role == 'owner'
+            && exists(/databases/$(database)/documents/restaurants/$(request.resource.data.rid))
+            && get(/databases/$(database)/documents/restaurants/$(request.resource.data.rid)).data.ownerUid == request.auth.uid)
+          ||
+          (request.resource.data.role in ['cashier', 'kitchen', 'waiter', 'manager']
+            && exists(/databases/$(database)/documents/invites/$(request.resource.data.inviteId))
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.rid == request.resource.data.rid
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.used == false
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.email == request.auth.token.email)
+        );
+      allow update: if signedIn() && isOwnerOf(resource.data.rid)
+        && request.resource.data.rid == resource.data.rid
+        && request.resource.data.uid == resource.data.uid;
+      allow delete: if signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid));
+    }
+
+    // دعوات العمال: التوكن هو السر، والإيميل هو القفل
+    match /invites/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && isOwnerOf(request.resource.data.rid)
+        && request.resource.data.used == false
+        && request.resource.data.role in ['cashier', 'kitchen', 'waiter', 'manager']
+        && request.resource.data.email is string;
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedAt'])
+        && request.resource.data.used == true
+        && request.resource.data.usedBy == request.auth.uid
+        && resource.data.email == request.auth.token.email;
+      allow delete: if signedIn() && isOwnerOf(resource.data.rid);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
