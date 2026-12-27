@@ -4190,7 +4190,7 @@ async function sendCustOrder(){
 /* ================= CLOUD SYNC (Firebase) ================= */
 const CFG = window.FURSAN_CLOUD || {};
 const CODE_KEY = 'fursan_rest_code';
-const cloud = { code:null, online:false, fs:null, lastMeta:null, lastOrders:{}, seedOrders:false };
+const cloud = { code:null, online:false, fs:null, lastMeta:null, lastPublic:null, lastOrders:{}, seedOrders:false };
 
 /* ترتيب المفاتيح ثابت عشان المقارنة متلفش على الفاضي وتعمل كتابة لا نهائية */
 function stable(v){
@@ -4240,12 +4240,16 @@ function cloudPush(){
   if(mk !== cloud.lastMeta){
     cloud.lastMeta = mk;
     M.setDoc(M.doc(F,'restaurants',code), Object.assign(metaCore(), {updatedAt: Date.now()})).catch(e=>console.warn('push meta', e));
-    M.setDoc(M.doc(F,'publicMenu',code), {
-      name: db.settings.name || '', cats: db.cats,
-      menu: db.menu.map(m=>({id:m.id, name:m.name, price:m.price, desc:m.desc||'', cat:m.cat, ic:m.ic||''})),
-      tables: db.tables.map(t=>({id:t.id, name:t.name})),
-      updatedAt: Date.now()
-    }).catch(e=>console.warn('push public menu', e));
+  }
+  const pub = {
+    name: db.settings.name || '', cats: db.cats,
+    menu: db.menu.map(m=>({id:m.id, name:m.name, price:m.price, desc:m.desc||'', cat:m.cat, ic:m.ic||''})),
+    tables: db.tables.map(t=>({id:t.id, name:t.name}))
+  };
+  const pk = stable(pub);
+  if(pk !== cloud.lastPublic){
+    cloud.lastPublic = pk;
+    M.setDoc(M.doc(F,'publicMenu',code), Object.assign({}, pub, {updatedAt: Date.now()})).catch(e=>console.warn('push public menu', e));
   }
   const cur = {};
   db.orders.forEach(o => { cur[o.id] = stable(o); });
@@ -4292,6 +4296,7 @@ async function connectCloud(){
         }
       }
       setSync('online');
+      cloudPush();
     }, e => { console.warn('meta', e); setSync('offline'); });
 
     const colRef = fsMod.collection(F, 'restaurants', code, 'orders');
