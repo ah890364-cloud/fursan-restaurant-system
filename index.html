@@ -49,6 +49,21 @@ header.top{position:sticky;top:0;z-index:40;background-color:#08080d;
 .brand-txt span{display:block;font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{margin-inline-start:auto;font-size:11px;padding:5px 10px;border-radius:999px;border:1px solid var(--line2);
   color:var(--gold2);background:rgba(217,178,95,.08);white-space:nowrap;flex:0 0 auto}
+.badge.sync{cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.18s}
+.badge.sync:hover{background:rgba(217,178,95,.16)}
+.badge.sync.on{color:#bdf3d7;border-color:rgba(62,201,138,.5);background:rgba(62,201,138,.12)}
+.badge.sync.off{color:var(--muted);border-color:var(--line)}
+.badge.sync.wait{color:var(--warn);border-color:rgba(232,163,61,.45);background:rgba(232,163,61,.10)}
+.dotlive{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(62,201,138,.18);flex:0 0 auto}
+.sync-code{font-family:ui-monospace,Menlo,monospace;font-size:26px;font-weight:800;letter-spacing:3px;color:var(--gold2);
+  text-align:center;padding:14px;border:1px dashed var(--line2);border-radius:14px;background:rgba(217,178,95,.06);margin:6px 0 12px;direction:ltr}
+.linkrow{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.linkrow input{flex:1 1 auto;min-width:0;font-size:12px;direction:ltr;text-align:left;padding:10px;border-radius:10px;
+  border:1px solid var(--line);background:var(--panel2);color:var(--txt)}
+.linkrow .btn{flex:0 0 auto}
+.rolelinks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.rolelinks .btn{padding:10px 6px;font-size:12px}
+.syncnote{font-size:12px;color:var(--muted);line-height:1.7;margin:0 0 10px}
 .ic svg{width:19px;height:19px;display:block}
 .bshort{display:none}
 @media(max-width:520px){.bfull{display:none}.bshort{display:inline}}
@@ -262,7 +277,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
         <span>منيو · ترابيزات · أوردر · مطبخ · فاتورة</span>
       </div>
     </div>
-    <div class="badge"><span class="bfull">نسخة تجريبية — البيانات على جهازك</span><span class="bshort">ديمو</span></div>
+    <button class="badge sync off" id="syncChip" onclick="openSync()"><span class="bfull">اربط الأجهزة</span><span class="bshort">ربط</span></button>
   </div>
   <div class="wrap">
     <nav class="tabs" id="tabs"></nav>
@@ -355,7 +370,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
 </main>
 
 <footer class="site">
-  نظام مطاعم الفرسان — ديمو من وكالة الفرسان للتسويق الإلكتروني · كل البيانات بتتحفظ في متصفحك ومش بتتبعت لأي سيرفر.
+  نظام مطاعم الفرسان — نسخة السيرفر · من وكالة الفرسان للتسويق الإلكتروني · الويتر والمطبخ والكاشير بيتزامنوا لحظيًا.
 </footer>
 
 <nav class="bottom" id="bnav"></nav>
@@ -364,6 +379,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
   <div class="modal-box" id="modalBox"></div>
 </div>
 <div class="toast" id="toast"></div>
+<script src="cloud-config.js"></script>
 <script>
 /* ===== نظام مطاعم الفرسان — ديمو يعمل بدون سيرفر (localStorage) ===== */
 const KEY = 'fursan_rest_v1';
@@ -435,10 +451,12 @@ function seedData(){
 let db;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch(e){ db = null; }
 if(!db || !db.menu || !db.menu.length){ db = seedData(); }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
-save();
+function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
+/* كل تعديل بيمر من هنا: بيتحفظ محليًا وبيتبعت للسيرفر لو الجهاز مربوط بمطعم */
+function save(){ saveLocal(); cloudPush(); }
+saveLocal();
 
-let state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[]}, invOrder:null};
+let state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:''};
 
 /* ---------- helpers ---------- */
 function toast(msg){
@@ -632,7 +650,7 @@ function renderCart(){
       <div class="grand"><span>المطلوب</span><span>${money(sub+svc)}</span></div>
     </div>
     <div class="sep"></div>
-    <div class="field" style="margin-bottom:10px"><label>ملاحظة على الأوردر (اختياري)</label><input id="orderNote" value="${esc(c.note||'')}" placeholder="مثال: الطلب سريع"></div>
+    <div class="field" style="margin-bottom:10px"><label>ملاحظة على الأوردر (اختياري)</label><input id="orderNote" value="${esc(c.note||'')}" oninput="state.cart.note=this.value" placeholder="مثال: الطلب سريع"></div>
     <button class="btn gold" style="width:100%" onclick="sendToKitchen()">إرسال للمطبخ</button>`;
 }
 function sendToKitchen(){
@@ -643,13 +661,14 @@ function sendToKitchen(){
   if(open){
     open.items = open.items.concat(c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})));
     open.status = 'new'; open.sentAt = Date.now();
-    const noteEl = $('#orderNote'); if(noteEl && noteEl.value.trim()) open.note = (open.note?open.note+' — ':'') + noteEl.value.trim();
+    const noteVal = (($('#orderNote')?.value ?? state.cart.note) || '').trim();
+    if(noteVal) open.note = (open.note?open.note+' — ':'') + noteVal;
     state.invOrder = open.id;
   } else {
     const id = uid('o');
     db.orders.push({id, code:String(db.settings.counter++), tableId:c.tableId, status:'new',
       createdAt:Date.now(), sentAt:Date.now(), items:c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
-      note: ($('#orderNote')?.value || '').trim()});
+      note: (($('#orderNote')?.value ?? state.cart.note) || '').trim()});
     state.invOrder = id;
   }
   save(); state.cart = {tableId:null, items:[]};
@@ -724,7 +743,7 @@ function renderInvoiceView(){
       <button class="btn ghost" onclick="window.print()">طباعة</button>
       <button class="btn wa" onclick="sendWhats()">إرسال واتساب</button>
       <div class="full">
-        <div class="field" style="margin:0 0 8px"><label>رقم العميل على واتساب (اختياري)</label><input id="waPhone" placeholder="01xxxxxxxxx" inputmode="tel"></div>
+        <div class="field" style="margin:0 0 8px"><label>رقم العميل على واتساب (اختياري)</label><input id="waPhone" value="${esc(state.waPhone||'')}" oninput="state.waPhone=this.value" placeholder="01xxxxxxxxx" inputmode="tel"></div>
         <button class="btn gold" style="width:100%" onclick="markPaid('${o.id}')">${o.status==='paid'?'مدفوعة':'تسجيل الدفع'}</button>
       </div>
     </div>`;
@@ -739,7 +758,7 @@ function invoiceText(){
     `الإجمالي: ${money(sub)}`, `خدمة ${db.settings.service}%: ${money(svc)}`, `المطلوب: ${money(total)}`, '', 'شكرًا لزيارتكم 🙏'].join('\n');
 }
 function sendWhats(){
-  const raw = ($('#waPhone')?.value || '').replace(/\D/g,'');
+  const raw = (($('#waPhone')?.value ?? state.waPhone) || '').replace(/\D/g,'');
   let phone = raw;
   if(phone.startsWith('0')) phone = '20' + phone.slice(1);
   const url = 'https://wa.me/' + (phone || '') + '?text=' + encodeURIComponent(invoiceText());
@@ -757,17 +776,253 @@ function markPaid(id){
 function showModal(){ $('#modal').classList.add('on'); }
 function closeModal(){ $('#modal').classList.remove('on'); }
 
+
+/* ================= CLOUD SYNC (Firebase) ================= */
+const CFG = window.FURSAN_CLOUD || {};
+const CODE_KEY = 'fursan_rest_code';
+const cloud = { code:null, online:false, fs:null, lastMeta:null, lastOrders:{}, seedOrders:false };
+
+/* ترتيب المفاتيح ثابت عشان المقارنة متلفش على الفاضي وتعمل كتابة لا نهائية */
+function stable(v){
+  if(Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+  if(v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k)+':'+stable(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function metaCore(){ return {cats:db.cats, menu:db.menu, tables:db.tables, settings:db.settings}; }
+function metaKey(){ return stable(metaCore()); }
+
+function refresh(){
+  if(state.view==='tables') renderTables();
+  else if(state.view==='menu') renderMenu();
+  else if(state.view==='order') renderPos();
+  else if(state.view==='kitchen') renderKitchen();
+  else if(state.view==='invoice') renderInvoiceView();
+}
+
+function setSync(st){
+  cloud.online = (st === 'online');
+  const chip = $('#syncChip'); if(!chip) return;
+  if(!cloud.code){ chip.className = 'badge sync off'; chip.innerHTML = '<span class="bfull">اربط الأجهزة</span><span class="bshort">ربط</span>'; return; }
+  if(st === 'online'){
+    chip.className = 'badge sync on';
+    chip.innerHTML = `<span class="dotlive"></span><span class="bfull">متصل · ${esc(cloud.code)}</span><span class="bshort">${esc(cloud.code)}</span>`;
+  } else if(st === 'connecting'){
+    chip.className = 'badge sync wait';
+    chip.innerHTML = '<span class="bfull">بيتصل…</span><span class="bshort">…</span>';
+  } else {
+    chip.className = 'badge sync off';
+    chip.innerHTML = `<span class="bfull">مش متصل · ${esc(cloud.code||'')}</span><span class="bshort">أوفلاين</span>`;
+  }
+}
+
+/* بيرفع اللي اتغيّر بس: المنيو والترابيزات والإعدادات في مستند، وكل أوردر في مستند لوحده */
+function cloudPush(){
+  if(!cloud.online || !cloud.fs) return;
+  const M = cloud.fs.mod, F = cloud.fs.db, code = cloud.code;
+  const mk = metaKey();
+  if(mk !== cloud.lastMeta){
+    cloud.lastMeta = mk;
+    M.setDoc(M.doc(F,'restaurants',code), Object.assign(metaCore(), {updatedAt: Date.now()})).catch(e=>console.warn('push meta', e));
+  }
+  const cur = {};
+  db.orders.forEach(o => { cur[o.id] = stable(o); });
+  for(const id in cur){
+    if(cloud.lastOrders[id] !== cur[id]){
+      cloud.lastOrders[id] = cur[id];
+      const raw = db.orders.find(o => o.id === id);
+      M.setDoc(M.doc(F,'restaurants',code,'orders',id), raw).catch(e=>console.warn('push order', e));
+    }
+  }
+  for(const id in cloud.lastOrders){
+    if(!cur[id]){
+      delete cloud.lastOrders[id];
+      M.deleteDoc(M.doc(F,'restaurants',code,'orders',id)).catch(()=>{});
+    }
+  }
+}
+
+async function connectCloud(){
+  if(!cloud.code) return;
+  setSync('connecting');
+  if(!CFG.firebase){ setSync('offline'); return; }
+  try{
+    const appMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js');
+    const fsMod  = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js');
+    const app = appMod.initializeApp(CFG.firebase);
+    const F = fsMod.getFirestore(app);
+    cloud.fs = {mod:fsMod, db:F};
+    const code = cloud.code;
+
+    const metaRef = fsMod.doc(F, 'restaurants', code);
+    fsMod.onSnapshot(metaRef, snap => {
+      if(!snap.exists()){
+        const seed = metaCore();
+        cloud.lastMeta = stable(seed);
+        fsMod.setDoc(metaRef, Object.assign({}, seed, {updatedAt: Date.now()})).catch(e=>console.warn('seed', e));
+      } else {
+        const d = snap.data() || {};
+        if(Array.isArray(d.menu) && d.menu.length){
+          db.cats = Array.isArray(d.cats) && d.cats.length ? d.cats : db.cats;
+          db.menu = d.menu;
+          db.tables = Array.isArray(d.tables) && d.tables.length ? d.tables : db.tables;
+          db.settings = d.settings || db.settings;
+          cloud.lastMeta = metaKey();
+          saveLocal(); refresh();
+        }
+      }
+      setSync('online');
+    }, e => { console.warn('meta', e); setSync('offline'); });
+
+    const colRef = fsMod.collection(F, 'restaurants', code, 'orders');
+    fsMod.onSnapshot(colRef, snap => {
+      const localOrders = db.orders;
+      const list = [], map = {};
+      snap.forEach(d => { const o = Object.assign({id:d.id}, d.data()); list.push(o); map[d.id] = stable(o); });
+      if(cloud.seedOrders){
+        cloud.seedOrders = false;
+        if(!list.length && localOrders.length){
+          localOrders.forEach(o => {
+            cloud.lastOrders[o.id] = stable(o);
+            fsMod.setDoc(fsMod.doc(F,'restaurants',code,'orders',o.id), o).catch(()=>{});
+          });
+          db.orders = localOrders;
+          saveLocal(); refresh(); setSync('online');
+          return;
+        }
+      }
+      list.sort((a,b) => (a.createdAt||0) - (b.createdAt||0));
+      db.orders = list;
+      cloud.lastOrders = map;
+      saveLocal(); refresh(); setSync('online');
+    }, e => { console.warn('orders', e); setSync('offline'); });
+  }catch(e){
+    console.warn('connect', e);
+    setSync('offline');
+  }
+}
+
+function linkFor(v){
+  const u = new URL(location.href);
+  u.search = ''; u.hash = '';
+  u.searchParams.set('r', cloud.code || '');
+  if(v) u.searchParams.set('v', v);
+  return u.toString();
+}
+
+async function copyTxt(t){
+  try{ await navigator.clipboard.writeText(t); toast('اتنسخ ✓'); }
+  catch(e){
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); toast('اتنسخ ✓'); }catch(_){ toast('مقدرتش أنسخ — انسخه بإيدك'); }
+    ta.remove();
+  }
+}
+
+function openSync(){
+  if(!cloud.code){
+    $('#modalBox').innerHTML = `<h3>ربط الأجهزة</h3>
+      <p class="syncnote">دلوقتي الجهاز ده شغال لوحده. اربط الويتر والمطبخ والكاشير بكود واحد، والطلب يظهر على كل الأجهزة في نفس اللحظة.</p>
+      <div class="field"><label>عندك كود مطعم؟</label>
+        <input id="joinCode" placeholder="FRS-1234" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:2px;direction:ltr;text-align:center"></div>
+      <button class="btn gold" style="width:100%" onclick="joinByCode()">ربط بالكود</button>
+      <div class="sep"></div>
+      <button class="btn ghost" style="width:100%" onclick="createCode()">اعمل كود جديد للمطعم</button>`;
+    showModal();
+    setTimeout(()=>{ const el = $('#joinCode'); if(el) el.focus(); }, 80);
+    return;
+  }
+  const stTxt = cloud.online ? 'متصل بالسيرفر' : 'بيتصل…';
+  $('#modalBox').innerHTML = `<h3>المطعم ${esc(cloud.code)}</h3>
+    <p class="syncnote">افتح اللينك ده على أي جهاز تاني (موبايل أو كمبيوتر) وهيخش على نفس المطعم على طول.</p>
+    <div class="sync-code">${esc(cloud.code)}</div>
+    <div class="field"><label>لينك المطعم</label>
+      <div class="linkrow"><input id="lMain" readonly value="${esc(linkFor(''))}"><button class="btn ghost" onclick="copyTxt($('#lMain').value)">نسخ</button></div>
+    </div>
+    <div class="field"><label>لينك كل شاشة</label>
+      <div class="rolelinks">
+        <button class="btn ghost" onclick="copyTxt(linkFor('order'))">الويتر</button>
+        <button class="btn ghost" onclick="copyTxt(linkFor('kitchen'))">المطبخ</button>
+        <button class="btn ghost" onclick="copyTxt(linkFor('invoice'))">الكاشير</button>
+      </div>
+      <div class="hint" style="margin-top:6px">دوس على اسم الشاشة عشان تنسخ لينكها.</div>
+    </div>
+    <div class="sep"></div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <span class="hint" style="flex:1">الحالة: ${stTxt}</span>
+      <button class="btn danger sm" onclick="leaveCloud()">فك الربط من الجهاز ده</button>
+    </div>`;
+  showModal();
+}
+
+function joinByCode(){
+  const el = $('#joinCode');
+  const v = ((el && el.value) || '').toUpperCase().replace(/[^A-Z0-9-]/g,'');
+  if(v.length < 4){ toast('اكتب الكود كامل'); return; }
+  cloud.code = v;
+  try{ localStorage.setItem(CODE_KEY, v); }catch(e){}
+  const u = new URL(location.href); u.searchParams.set('r', v); history.replaceState(null, '', u);
+  closeModal();
+  connectCloud();
+  toast('بيتصل بـ ' + v);
+}
+
+function createCode(){
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c = 'FRS-';
+  for(let i=0;i<4;i++) c += A[Math.floor(Math.random()*A.length)];
+  cloud.code = c;
+  cloud.seedOrders = true;
+  try{ localStorage.setItem(CODE_KEY, c); }catch(e){}
+  const u = new URL(location.href); u.searchParams.set('r', c); history.replaceState(null, '', u);
+  closeModal();
+  connectCloud();
+  toast('كود المطعم: ' + c);
+}
+
+function leaveCloud(){
+  if(!confirm('الجهاز ده هيفصل عن المطعم ويرجع نسخة محلية. بيانات المطعم على السيرفر مش بتتمسح. تمام؟')) return;
+  try{ localStorage.removeItem(CODE_KEY); }catch(e){}
+  const u = new URL(location.href); u.searchParams.delete('r');
+  location.href = u.toString();
+}
+
+function openOrderForTable(id){
+  state.cart = {tableId: id || null, items: [], note: ''};
+  go('order');
+}
+
+function bootCloud(){
+  const q = new URLSearchParams(location.search);
+  const r = (q.get('r') || '').trim().toUpperCase();
+  if(r){
+    cloud.code = r;
+    try{ localStorage.setItem(CODE_KEY, r); }catch(e){}
+  } else {
+    let saved = '';
+    try{ saved = (localStorage.getItem(CODE_KEY) || '').trim().toUpperCase(); }catch(e){}
+    cloud.code = saved || null;
+  }
+  if(cloud.code) connectCloud();
+  else setSync('local');
+}
+
 /* ---------- boot ---------- */
 buildNav();
 $('#view-menu .toolbar').insertAdjacentHTML('beforeend', `<button class="btn ghost" onclick="resetDemo()" title="استعادة بيانات الديمو">إعادة ضبط</button>`);
 function resetDemo(){
-  if(!confirm('هيتم مسح كل التعديلات وترجيع بيانات الديمو الأصلية. تمام؟')) return;
-  db = seedData(); state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[]}, invOrder:null};
+  const msg = cloud.code
+    ? 'ده هيمسح بيانات المطعم على كل الأجهزة ويرجّع بيانات الديمو. تمام؟'
+    : 'هيتم مسح كل التعديلات وترجيع بيانات الديمو الأصلية. تمام؟';
+  if(!confirm(msg)) return;
+  db = seedData(); state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:''};
   save(); go('tables'); toast('تمت استعادة بيانات الديمو');
 }
 setInterval(()=>{ if(state.view==='kitchen') renderKitchen(); }, 30000);
 const qv = new URLSearchParams(location.search).get('v');
 go(VIEWS.some(v=>v.id===qv) ? qv : 'tables');
+bootCloud();
 </script>
 </body>
 </html>
