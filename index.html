@@ -229,6 +229,29 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .modal-acts{display:flex;gap:8px;margin-top:6px}
 .modal-acts .btn{flex:1}
 
+/* gate + staff */
+.gate{position:fixed;inset:0;z-index:75;display:none;align-items:center;justify-content:center;padding:18px;
+  background:radial-gradient(700px 420px at 80% -10%,rgba(217,178,95,.12),transparent 60%),#07070b}
+.gate.on{display:flex}
+.gate-box{width:100%;max-width:430px;max-height:92vh;overflow:auto;border-radius:20px;padding:20px;
+  background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line2);box-shadow:var(--shadow)}
+.gate-box h3{font-size:19px;margin-bottom:4px}
+.gate-box p{margin:0 0 14px;color:var(--muted);font-size:12.5px;line-height:1.7}
+.who-grid{display:grid;gap:8px;grid-template-columns:1fr 1fr;margin-bottom:12px}
+.who-grid button{padding:12px 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel);
+  font-weight:800;font-size:13.5px;transition:.16s}
+.who-grid button:hover{border-color:var(--line2)}
+.who-grid button.on{border-color:var(--gold);background:rgba(217,178,95,.14);color:var(--gold2)}
+.code-in{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line2);background:#0c0c12;color:var(--txt);
+  font-size:20px;letter-spacing:6px;text-align:center;direction:ltr;font-family:ui-monospace,Menlo,monospace;outline:none}
+.code-in:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(217,178,95,.13)}
+.gerr{color:#ffb4ae;font-size:12px;margin-top:8px;min-height:16px}
+.badge.who{cursor:pointer;display:inline-flex;align-items:center;gap:6px;max-width:38vw;overflow:hidden;text-overflow:ellipsis}
+.badge+.badge{margin-inline-start:6px}
+.staffrow{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.08)}
+.staffrow .nm{flex:1;min-width:0;font-size:13.5px}
+.staffrow .nm small{display:block;color:var(--muted);font-size:11.5px}
+
 /* reports */
 .rep{display:grid;gap:14px;grid-template-columns:1fr}
 @media(min-width:900px){.rep{grid-template-columns:1fr 1fr}}
@@ -291,6 +314,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
         <span>منيو · ترابيزات · أوردر · مطبخ · فاتورة</span>
       </div>
     </div>
+    <button class="badge who" id="whoChip" onclick="openWho()">دخول</button>
     <button class="badge sync off" id="syncChip" onclick="openSync()"><span class="bfull">اربط الأجهزة</span><span class="bshort">ربط</span></button>
   </div>
   <div class="wrap">
@@ -403,6 +427,10 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
 </footer>
 
 <nav class="bottom" id="bnav"></nav>
+
+<div class="gate" id="gate">
+  <div class="gate-box" id="gateBox"></div>
+</div>
 
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
   <div class="modal-box" id="modalBox"></div>
@@ -693,6 +721,7 @@ function sendToKitchen(){
   if(open){
     open.items = open.items.concat(c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})));
     open.status = 'new'; open.sentAt = Date.now();
+    open.lastById = session ? session.id : null; open.lastByName = session ? session.name : null;
     const noteVal = (($('#orderNote')?.value ?? state.cart.note) || '').trim();
     if(noteVal) open.note = (open.note?open.note+' — ':'') + noteVal;
     state.invOrder = open.id;
@@ -700,7 +729,8 @@ function sendToKitchen(){
     const id = uid('o');
     db.orders.push({id, code:String(db.settings.counter++), tableId:c.tableId, status:'new',
       createdAt:Date.now(), sentAt:Date.now(), items:c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
-      note: (($('#orderNote')?.value ?? state.cart.note) || '').trim()});
+      note: (($('#orderNote')?.value ?? state.cart.note) || '').trim(),
+      staffId: session ? session.id : null, staffName: session ? session.name : null});
     state.invOrder = id;
   }
   save(); state.cart = {tableId:null, items:[]};
@@ -805,6 +835,160 @@ function markPaid(id){
 }
 
 
+
+/* ---------- STAFF / LOGIN ---------- */
+const STAFF_KEY = 'fursan_staff';
+let gatePick = null;
+let session = null;
+try{ session = JSON.parse(localStorage.getItem(STAFF_KEY) || 'null'); }catch(e){ session = null; }
+
+function staffList(){ return Array.isArray(db.settings.staff) ? db.settings.staff : []; }
+function roleName(r){ return r==='manager' ? 'مدير' : (r==='cashier' ? 'كاشير' : (r==='kitchen' ? 'مطبخ' : 'ويتر')); }
+function saveSession(){
+  try{ session ? localStorage.setItem(STAFF_KEY, JSON.stringify(session)) : localStorage.removeItem(STAFF_KEY); }catch(e){}
+  applySession();
+}
+async function hashCode(v){
+  const raw = String(v || '').trim();
+  try{
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('frs:' + raw));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20);
+  }catch(e){ return 'p:' + raw; }
+}
+function applySession(){
+  const chip = $('#whoChip');
+  if(chip) chip.textContent = session ? session.name : 'دخول';
+}
+function showGate(){ renderGate(); }
+function hideGate(){ $('#gate').classList.remove('on'); }
+
+function renderGate(){
+  const staff = staffList();
+  const box = $('#gateBox');
+  if(!staff.length){
+    box.innerHTML = `<h3>أول تشغيل — حساب المدير</h3>
+      <p>اعمل حساب المدير بكود خاص بيك. الكود ده اللي بيسمح بالإلغاء والخصم، وبيتعمل مرة واحدة بس.</p>
+      <div class="field"><label>اسم المدير</label><input id="gName" placeholder="اكتب اسمك" autocomplete="off"></div>
+      <div class="field"><label>كود المدير (٤ أرقام أو أكتر)</label>
+        <input id="gCode" class="code-in" type="password" inputmode="numeric" maxlength="8" placeholder="••••"></div>
+      <div class="gerr" id="gErr"></div>
+      <button class="btn gold" style="width:100%" onclick="createManager()">إنشاء حساب المدير</button>`;
+  } else {
+    box.innerHTML = `<h3>تسجيل الدخول</h3>
+      <p>اختار اسمك وحط الكود بتاعك. كل أوردر بيتسجل باسم اللي عمله.</p>
+      <div class="who-grid">${staff.map(s=>`<button class="${gatePick===s.id?'on':''}" onclick="pickStaff('${s.id}')">${esc(s.name)}</button>`).join('')}</div>
+      <div class="field"><label>الكود</label>
+        <input id="gCode" class="code-in" type="password" inputmode="numeric" maxlength="8" placeholder="••••" onkeydown="if(event.key==='Enter')doLogin()"></div>
+      <div class="gerr" id="gErr"></div>
+      <button class="btn gold" style="width:100%" onclick="doLogin()">دخول</button>`;
+  }
+  $('#gate').classList.add('on');
+  setTimeout(()=>{ const el = $('#gCode'); if(el) el.focus(); }, 120);
+}
+function pickStaff(id){
+  gatePick = id;
+  $$('#gateBox .who-grid button').forEach(b=>b.classList.remove('on'));
+  const btns = $$('#gateBox .who-grid button');
+  const idx = staffList().findIndex(s=>s.id===id);
+  if(btns[idx]) btns[idx].classList.add('on');
+  const el = $('#gCode'); if(el){ el.value=''; el.focus(); }
+}
+function gateErr(msg){ const e = $('#gErr'); if(e) e.textContent = msg; }
+
+async function createManager(){
+  const name = ($('#gName')?.value || '').trim();
+  const code = ($('#gCode')?.value || '').trim();
+  if(!name){ gateErr('اكتب الاسم'); return; }
+  if(code.length < 4){ gateErr('الكود ٤ أرقام على الأقل'); return; }
+  const staff = staffList();
+  if(staff.some(s => s.role === 'manager')){ gateErr('فيه مدير بالفعل على المطعم ده'); return; }
+  const member = {id: uid('s'), name, code: await hashCode(code), role: 'manager'};
+  db.settings.staff = staff.concat([member]);
+  save();
+  session = {id: member.id, name: member.name, role: member.role};
+  saveSession(); hideGate(); toast('أهلًا ' + name);
+  refresh();
+}
+
+async function doLogin(){
+  const staff = staffList();
+  const pick = gatePick || (staff.length === 1 ? staff[0].id : null);
+  const code = ($('#gCode')?.value || '').trim();
+  if(!pick){ gateErr('اختار اسمك الأول'); return; }
+  if(!code){ gateErr('حط الكود'); return; }
+  const member = staff.find(s => s.id === pick);
+  if(!member){ gateErr('مفيش عامل بالاسم ده'); return; }
+  const h = await hashCode(code);
+  if(h !== member.code){ gateErr('الكود غلط'); return; }
+  session = {id: member.id, name: member.name, role: member.role};
+  gatePick = null; saveSession(); hideGate();
+  toast('أهلًا ' + member.name);
+  refresh();
+}
+
+function logout(){
+  session = null; saveSession(); closeModal(); renderGate();
+  toast('تم تسجيل الخروج');
+}
+
+function openWho(){
+  if(!session){ renderGate(); return; }
+  const isMgr = session.role === 'manager';
+  $('#modalBox').innerHTML = `<h3>${esc(session.name)}</h3>
+    <p class="syncnote">الدور: ${roleName(session.role)}</p>
+    <div class="modal-acts" style="flex-direction:column">
+      ${isMgr ? `<button class="btn gold" onclick="openStaff()">إدارة العمال</button>` : ''}
+      <button class="btn ghost" onclick="logout()">تسجيل الخروج</button>
+      <button class="btn ghost" onclick="closeModal()">إغلاق</button>
+    </div>`;
+  showModal();
+}
+
+function openStaff(){
+  if(!session || session.role !== 'manager'){ toast('الكود ده للمدير بس'); return; }
+  const staff = staffList();
+  $('#modalBox').innerHTML = `<h3>العمال</h3>
+    <div class="syncnote">كل عامل ليه كود. الأوردر بيتسجل باسمه، والتقارير بتوريك شغل كل واحد.</div>
+    ${staff.map(s=>`<div class="staffrow">
+      <div class="nm">${esc(s.name)}<small>${roleName(s.role)} · كود محفوظ</small></div>
+      ${s.role==='manager' ? '' : `<button class="btn danger sm" onclick="delStaff('${s.id}')">حذف</button>`}
+    </div>`).join('')}
+    <div class="sep"></div>
+    <div class="field"><label>اسم العامل الجديد</label><input id="sName" placeholder="مثال: محمد" autocomplete="off"></div>
+    <div class="row2">
+      <div class="field"><label>الكود</label><input id="sCode" type="password" inputmode="numeric" maxlength="8" placeholder="••••"></div>
+      <div class="field"><label>الدور</label><select id="sRole">
+        <option value="waiter">ويتر</option><option value="kitchen">مطبخ</option><option value="cashier">كاشير</option>
+      </select></div>
+    </div>
+    <div class="gerr" id="sErr"></div>
+    <div class="modal-acts">
+      <button class="btn gold" onclick="addStaff()">إضافة</button>
+      <button class="btn ghost" onclick="closeModal()">إغلاق</button>
+    </div>`;
+  showModal();
+}
+
+async function addStaff(){
+  const name = ($('#sName')?.value || '').trim();
+  const code = ($('#sCode')?.value || '').trim();
+  const role = $('#sRole')?.value || 'waiter';
+  const err = $('#sErr');
+  if(!name){ if(err) err.textContent = 'اكتب الاسم'; return; }
+  if(code.length < 4){ if(err) err.textContent = 'الكود ٤ أرقام على الأقل'; return; }
+  const staff = staffList();
+  if(staff.some(s => s.name.trim() === name)){ if(err) err.textContent = 'فيه عامل بنفس الاسم'; return; }
+  db.settings.staff = staff.concat([{id: uid('s'), name, code: await hashCode(code), role}]);
+  save(); toast('تمت إضافة ' + name); openStaff();
+}
+
+function delStaff(id){
+  const s = staffList().find(x => x.id === id); if(!s) return;
+  if(!confirm('حذف ' + s.name + '؟ الأوردرات القديمة هتفضل باسمه في التقارير.')) return;
+  db.settings.staff = staffList().filter(x => x.id !== id);
+  save(); toast('تم الحذف'); openStaff();
+}
+
 /* ---------- REPORTS ---------- */
 function dayKey(ts){
   const d = new Date(ts || Date.now());
@@ -849,6 +1033,16 @@ function renderReports(){
   });
   const trows = Object.values(tmap).sort((a,b)=> (b.paid+b.open) - (a.paid+a.open));
 
+  /* الأوردرات حسب العامل */
+  const smap = {};
+  live.forEach(o => {
+    const k = o.staffName || 'من غير تسجيل';
+    smap[k] = smap[k] || {name:k, paid:0, open:0, count:0};
+    smap[k].count++;
+    if(o.status === 'paid') smap[k].paid += orderMoney(o);
+    else smap[k].open += orderMoney(o);
+  });
+
   const dayLabel = new Date(day + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn',
     {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
 
@@ -881,6 +1075,16 @@ function renderReports(){
             <div class="rrow">
               <span>${esc(t.name === 'تيك أواي' ? t.name : 'ترابيزة ' + t.name)}<small>${t.count} أوردر${t.open ? ' · مفتوح ' + money(t.open) : ''}</small></span>
               <b>${money(t.paid)}</b>
+            </div>`).join('') : `<div class="empty">مفيش أوردرات في اليوم ده</div>`}
+        </div>
+      </div>
+      <div class="card">
+        <h3>الأوردرات حسب العامل <span>${Object.keys(smap).length ? Object.keys(smap).length + ' عامل' : ''}</span></h3>
+        <div class="rbody">
+          ${Object.values(smap).length ? Object.values(smap).sort((a,b)=> b.total - a.total).map(x=>`
+            <div class="rrow">
+              <span>${esc(x.name)}<small>${x.count} أوردر${x.open ? ' · مفتوح ' + money(x.open) : ''}</small></span>
+              <b>${money(x.paid)}</b>
             </div>`).join('') : `<div class="empty">مفيش أوردرات في اليوم ده</div>`}
         </div>
       </div>
@@ -1150,6 +1354,8 @@ function resetDemo(){
 setInterval(()=>{ if(state.view==='kitchen') renderKitchen(); }, 30000);
 const qv = new URLSearchParams(location.search).get('v');
 go(VIEWS.some(v=>v.id===qv) ? qv : 'tables');
+applySession();
+if(!session) renderGate();
 bootCloud();
 </script>
 </body>
