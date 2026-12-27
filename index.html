@@ -277,6 +277,12 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .kcard .cust a{color:var(--gold2);text-decoration:none;direction:ltr;display:inline-block;font-weight:700}
 .inv .cust{font-size:12.5px;color:#333;border:1px dashed #ddd;border-radius:10px;padding:8px 10px;margin:0 0 10px;line-height:1.7}
 .inv .cust b{display:block;font-size:13.5px;color:#111}
+.inv .taxbox{display:flex;gap:10px;align-items:center;border:1px dashed #ddd;border-radius:10px;padding:8px 10px;margin:0 0 10px}
+.inv .taxbox .taxqr{width:120px;height:120px;flex:0 0 auto}
+.inv .taxbox .taxqr svg{width:120px;height:120px;display:block}
+.inv .taxbox .taxinfo{flex:1;min-width:0;font-size:11px;color:#555;line-height:1.6}
+.inv .taxbox .taxinfo b{display:block;font-size:12.5px;color:#111;margin-bottom:2px}
+.inv .taxbox .taxinfo small{display:block;font-size:10.5px;color:#666;word-break:break-word}
 
 /* منيو QR للعميل */
 body.cust header.top, body.cust nav.bottom, body.cust footer.site, body.cust main{display:none!important}
@@ -3298,6 +3304,35 @@ function advance(id, status){
 }
 
 /* ---------- INVOICE ---------- */
+/* ض.ق.م: الأسعار شاملة الضريبة، فبنستخرج قيمة الضريبة منها */
+function vatRate(){ return Math.max(0, Number(db.settings.vat) || 0); }
+function vatSplit(total){
+  const rate = vatRate();
+  if(!rate) return {rate:0, vat:0, net: total};
+  const vat = Math.round((total * rate / (100 + rate)) * 100) / 100;
+  return {rate, vat, net: Math.round((total - vat) * 100) / 100};
+}
+/* كود QR للفاتورة الضريبية بصيغة TLV (اسم البائع، الرقم الضريبي، وقت الإصدار، الإجمالي، الضريبة) */
+function invoiceQrPayload(o){
+  const tot = orderTotal(o).total;
+  const v = vatSplit(tot);
+  const ts = new Date(o.paidAt || o.createdAt).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const enc = new TextEncoder();
+  const bytes = [];
+  const add = (tag, val) => {
+    const b = enc.encode(String(val == null ? '' : val));
+    bytes.push(tag, b.length);
+    b.forEach(x => bytes.push(x));
+  };
+  add(1, db.settings.name || '');
+  add(2, db.settings.trn || '');
+  add(3, ts);
+  add(4, tot.toFixed(2));
+  add(5, v.vat.toFixed(2));
+  let bin = '';
+  bytes.forEach(x => { bin += String.fromCharCode(x); });
+  return btoa(bin);
+}
 function renderInvoiceView(){
   const list = [...db.orders].reverse();
   if(!state.invOrder && list.length) state.invOrder = list[0].id;
@@ -3324,6 +3359,15 @@ function renderInvoiceView(){
         <b>${esc(o.customer.name||'')}</b>
         ${esc(o.customer.phone||'')}${o.customer.address?'<br>'+esc(o.customer.address):''}
       </div>`:''}
+      ${vatRate()?`<div class="taxbox">
+        <div class="taxqr">${qrSvg(invoiceQrPayload(o), 3)}</div>
+        <div class="taxinfo">
+          <b>فاتورة ضريبية</b>
+          <small>الرقم الضريبي: ${esc(db.settings.trn || 'مش متسجل — ضيفه من الإعدادات')}</small>
+          <small>ض.ق.م ${vatRate()}%: ${money(vatSplit(total).vat)}</small>
+          <small>إجمالي الفاتورة: ${money(total)}</small>
+        </div>
+      </div>`:''}
       <table>
         <thead><tr><th>الصنف</th><th>كمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
         <tbody>${o.items.map(i=>`<tr><td>${esc(i.name)}${i.notes?`<div style="font-size:11px;color:#888">${esc(i.notes)}</div>`:''}</td><td>${i.qty}</td><td>${money(i.price)}</td><td>${money(i.price*i.qty)}</td></tr>`).join('')}</tbody>
@@ -3334,6 +3378,7 @@ function renderInvoiceView(){
         ${fee ? `<div class="tr"><span>توصيل</span><span>${money(fee)}</span></div>` : ''}
         ${disc ? `<div class="tr"><span>خصم${o.discount.reason ? ' — ' + esc(o.discount.reason) : ''}</span><span>− ${money(disc)}</span></div>` : ''}
         <div class="tr big"><span>المطلوب</span><span>${money(total)}</span></div>
+        ${vatRate() ? `<div class="tr" style="font-size:11.5px"><span>منها ض.ق.م ${vatRate()}%</span><span>${money(vatSplit(total).vat)}</span></div>` : ''}
       </div>
       <div class="foot">شكرًا لزيارتكم — ${esc(db.settings.name)}<br>الفاتورة دي تجريبية من نظام الفرسان</div>
     </div>
@@ -3364,7 +3409,9 @@ function invoiceText(){
     `الإجمالي: ${money(sub)}`,
     ...(svc ? [`خدمة ${db.settings.service}%: ${money(svc)}`] : []),
     ...(fee ? [`توصيل: ${money(fee)}`] : []),
-    ...(disc ? [`خصم: ${money(disc)}`] : []), `المطلوب: ${money(total)}`, '', 'شكرًا لزيارتكم 🙏'].join('\n');
+    ...(disc ? [`خصم: ${money(disc)}`] : []), `المطلوب: ${money(total)}`,
+    ...(vatRate() ? [`منها ض.ق.م ${vatRate()}%: ${money(vatSplit(total).vat)}`, `الرقم الضريبي: ${db.settings.trn || '—'}`] : []),
+    '', 'شكرًا لزيارتكم 🙏'].join('\n');
 }
 function sendWhats(){
   const raw = (($('#waPhone')?.value ?? state.waPhone) || '').replace(/\D/g,'');
