@@ -810,6 +810,10 @@ function renderInvoiceView(){
       <button class="btn wa" onclick="sendWhats()">إرسال واتساب</button>
       <div class="full">
         <div class="field" style="margin:0 0 8px"><label>رقم العميل على واتساب (اختياري)</label><input id="waPhone" value="${esc(state.waPhone||'')}" oninput="state.waPhone=this.value" placeholder="01xxxxxxxxx" inputmode="tel"></div>
+        <div class="field" style="margin:0 0 8px"><label>طريقة الدفع</label><select id="payMethod">
+          <option value="cash" ${o.payMethod!=='card'?'selected':''}>كاش</option>
+          <option value="card" ${o.payMethod==='card'?'selected':''}>فيزا / كارت</option>
+        </select></div>
         <button class="btn gold" style="width:100%" onclick="markPaid('${o.id}')">${o.status==='paid'?'مدفوعة':'تسجيل الدفع'}</button>
       </div>
       ${o.status!=='canceled'?`<button class="btn ghost" onclick="openDiscount('${o.id}')">خصم</button>
@@ -836,7 +840,9 @@ function sendWhats(){
 }
 function markPaid(id){
   const o = db.orders.find(x=>x.id===id); if(!o) return;
-  o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = session ? session.name : null; save();
+  o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = session ? session.name : null;
+  o.payMethod = ($('#payMethod')?.value) || o.payMethod || 'cash';
+  save();
   toast('تم تسجيل الدفع — الترابيزة بقت فاضية');
   renderInvoiceView();
 }
@@ -1083,6 +1089,38 @@ function clearDiscount(id){
   delete o.discount; save(); closeModal(); renderInvoiceView(); toast('تم شيل الخصم');
 }
 
+
+/* ---------- CASH RECONCILIATION ---------- */
+function dayPaid(day){
+  return db.orders.filter(o => o.status === 'paid' && dayKey(o.paidAt || o.createdAt) === day);
+}
+function cashSystemTotal(day){
+  return dayPaid(day).filter(o => (o.payMethod || 'cash') === 'cash')
+    .reduce((a,o)=> a + orderMoney(o), 0);
+}
+function cardSystemTotal(day){
+  return dayPaid(day).filter(o => o.payMethod === 'card')
+    .reduce((a,o)=> a + orderMoney(o), 0);
+}
+function cashCheckFor(day){
+  const list = Array.isArray(db.settings.cashChecks) ? db.settings.cashChecks : [];
+  return list.find(c => c.day === day) || null;
+}
+function recordCash(day){
+  const el = $('#cashCounted');
+  const err = $('#cashErr');
+  const raw = el ? String(el.value).trim() : '';
+  if(raw === ''){ if(err) err.textContent = 'اكتب المبلغ اللي العامل عدّه'; return; }
+  const counted = Number(raw);
+  if(!isFinite(counted) || counted < 0){ if(err) err.textContent = 'اكتب مبلغ صح'; return; }
+  const system = cashSystemTotal(day);
+  const diff = Math.round((counted - system) * 100) / 100;
+  const list = (Array.isArray(db.settings.cashChecks) ? db.settings.cashChecks : []).filter(c => c.day !== day);
+  db.settings.cashChecks = list.concat([{id: uid('c'), day, system, counted, diff, by: session ? session.name : '—', at: Date.now()}]);
+  save(); renderReports();
+  toast(diff === 0 ? 'مطابق ✓' : 'فيه فرق ' + money(Math.abs(diff)));
+}
+
 /* ---------- REPORTS ---------- */
 function dayKey(ts){
   const d = new Date(ts || Date.now());
@@ -1101,6 +1139,11 @@ function renderReports(){
   const paid = live.filter(o => o.status === 'paid');
   const sales = paid.reduce((a,o)=> a + orderMoney(o), 0);
   const avg = paid.length ? sales / paid.length : 0;
+  const cashTotal = cashSystemTotal(day);
+  const cardTotal = cardSystemTotal(day);
+  const lastCheck = cashCheckFor(day);
+  const checks = (Array.isArray(db.settings.cashChecks) ? db.settings.cashChecks : [])
+    .slice().sort((a,b)=> b.at - a.at).slice(0,6);
   const openNow = db.orders.filter(o => ['new','prep','ready'].includes(o.status));
   const openTotal = openNow.reduce((a,o)=> a + orderMoney(o), 0);
 
@@ -1182,6 +1225,23 @@ function renderReports(){
             </div>`).join('') : `<div class="empty">مفيش أوردرات في اليوم ده</div>`}
         </div>
       </div>
+      <div class="card">
+        <h3>مطابقة الكاش آخر اليوم <span>${esc(dayLabel.split('،')[0])}</span></h3>
+        <div class="rbody">
+          <div class="rrow"><span>كاش في النظام</span><b>${money(cashTotal)}</b></div>
+          <div class="rrow"><span>فيزا / كارت</span><b>${money(cardTotal)}</b></div>
+          <div class="rrow"><span>إجمالي المدفوع</span><b>${money(sales)}</b></div>
+          <div class="field" style="margin:10px 0 6px"><label>الكاش اللي العامل عدّه</label>
+            <input id="cashCounted" type="number" min="0" step="1" placeholder="0" value="${lastCheck ? lastCheck.counted : ''}"></div>
+          <div class="gerr" id="cashErr"></div>
+          <button class="btn gold" style="width:100%" onclick="recordCash('${day}')">تسجيل المطابقة</button>
+          ${lastCheck ? `<div class="sep"></div>
+            <div class="rrow">
+              <span>آخر مطابقة<small>${esc(lastCheck.by)} · ${new Date(lastCheck.at).toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'})}</small></span>
+              <b style="color:${Math.abs(lastCheck.diff) < 0.01 ? 'var(--ok)' : '#ffb4ae'}">${Math.abs(lastCheck.diff) < 0.01 ? 'مطابق ✓' : 'فرق ' + money(Math.abs(lastCheck.diff))}</b>
+            </div>` : `<div class="hint" style="margin-top:8px">لسه مفيش مطابقة النهارده.</div>`}
+        </div>
+      </div>
       <div class="card" style="grid-column:1/-1">
         <h3>الفواتير الملغية <span>${canceled.length}</span></h3>
         <div class="rbody">
@@ -1192,6 +1252,16 @@ function renderReports(){
               <b>${money(orderMoney(o))}</b>
             </div>`;
           }).join('') : `<div class="empty">مفيش فواتير ملغية — كل حاجة اتسجلت</div>`}
+        </div>
+      </div>
+      <div class="card" style="grid-column:1/-1">
+        <h3>آخر مطابقات الكاش <span>${checks.length ? checks.length + ' مطابقة' : ''}</span></h3>
+        <div class="rbody">
+          ${checks.length ? checks.map(c=>`
+            <div class="rrow">
+              <span>${esc(c.day)}<small>${esc(c.by)} · كاش النظام ${money(c.system)} · العدّ ${money(c.counted)}</small></span>
+              <b style="color:${Math.abs(c.diff) < 0.01 ? 'var(--ok)' : '#ffb4ae'}">${Math.abs(c.diff) < 0.01 ? 'مطابق ✓' : money(c.diff)}</b>
+            </div>`).join('') : `<div class="empty">مفيش مطابقات مسجلة</div>`}
         </div>
       </div>
     </div>`;
