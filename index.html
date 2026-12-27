@@ -3401,6 +3401,7 @@ function renderInvoiceView(){
       <button class="btn ghost" onclick="window.print()">طباعة (٨٠ مم)</button>
       <button class="btn ghost" onclick="thermalPrint('${o.id}')">طابعة حرارية مباشرة</button>
       <button class="btn wa" onclick="sendWhats()">إرسال واتساب</button>
+      <button class="btn wa" onclick="sendReview('${o.id}')">اطلب تقييم على جوجل</button>
       <div class="full">
         <div class="field" style="margin:0 0 8px"><label>رقم العميل على واتساب (اختياري)</label><input id="waPhone" value="${esc(state.waPhone||'')}" oninput="state.waPhone=this.value" placeholder="01xxxxxxxxx" inputmode="tel"></div>
         <div class="field" style="margin:0 0 8px"><label>طريقة الدفع</label><select id="payMethod">
@@ -3437,6 +3438,26 @@ function sendWhats(){
   window.open(url, '_blank');
   toast(phone?'بنفتح واتساب على رقم العميل':'بنفتح واتساب — اختار المحادثة');
 }
+/* رسالة تقييم على جوجل ماب بعد الأكل */
+function reviewText(o){
+  const nm = (o.customer && o.customer.name) || '';
+  const rest = db.settings.name || 'المطعم';
+  return ['أهلًا' + (nm ? ' ' + nm : '') + ' 🌟',
+    'شكرًا لزيارتك ' + rest + '. لو التجربة عجبتك، ياريت تقيّمنا على جوجل ماب من اللينك ده:',
+    db.settings.mapsUrl || '',
+    'رأيك بيساعدنا نبقى أحسن، ونورتنا تاني.'].join('\n');
+}
+function sendReview(id){
+  const o = db.orders.find(x => x.id === id); if(!o) return;
+  if(!db.settings.mapsUrl){ toast('ضيف لينك تقييم جوجل ماب من إعدادات المطعم الأول'); return; }
+  const raw = String((o.customer && o.customer.phone) || ($('#waPhone') && $('#waPhone').value) || state.waPhone || '').replace(/\D/g, '');
+  let phone = raw;
+  if(phone.startsWith('0')) phone = '20' + phone.slice(1);
+  if(!phone){ toast('مفيش رقم للعميل — اكتبه في خانة رقم العميل'); return; }
+  window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(reviewText(o)), '_blank');
+  toast('بنفتح واتساب برسالة التقييم');
+}
+
 function markPaid(id){
   const o = db.orders.find(x=>x.id===id); if(!o) return;
   o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = session ? session.name : null;
