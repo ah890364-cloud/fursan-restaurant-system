@@ -4,3 +4,4 @@ ui-debug.log
 rules-test/node_modules
 firestore-debug.log
 .harness-*.html
+firebase-debug.log
