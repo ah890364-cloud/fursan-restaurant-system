@@ -5401,7 +5401,7 @@ function renderCust(){
     return `<div class="cust-item">
       <div class="ci-t"><b>${esc(m.name)}</b><small>${esc(m.desc || '')}</small></div>
       <span class="pr">${money(m.price)}</span>
-      ${line ? `<div class="cust-qty"><button onclick="custQty(this.dataset.a,-1)" data-a="${esc(m.id)}">−</button><b>${line.qty}</b><button onclick="custQty(this.dataset.a,1)" data-a="${esc(m.id)}">+</button></div>`
+      ${line ? `<div class="cust-qty"><button onclick="custQty(this.dataset.a,-1)" data-a="${esc(m.id)}">−</button><b>${esc(line.qty)}</b><button onclick="custQty(this.dataset.a,1)" data-a="${esc(m.id)}">+</button></div>`
              : `<button class="cust-add" onclick="custQty(this.dataset.a,1)" data-a="${esc(m.id)}">+</button>`}
     </div>`;
   }).join('');
