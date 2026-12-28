@@ -4647,6 +4647,28 @@ function renderTeam(){
     </div>`;
   }).join('') : `<div class="empty">مفيش حركة على العمال في اليوم ده.</div>`;
 
+  /* طلبات QR المدفوعة: مستبعدة من الشيفتات ومن «بره الشيفت»، وليها سطر لوحدها
+     بطرق الدفع عشان مجموع اليوم والدرج يطابق */
+  const qrRow = (() => {
+    const paid = T.orders.filter(o => o.source === 'qr' && o.status === 'paid');
+    if (!paid.length) return '';
+    const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
+    const byM = m => paid.reduce((a,o) => a + orderPayments(o).filter(p => p.method === m).reduce((x,p) => x + (Number(p.amount)||0), 0), 0);
+    return `<div class="teamrow">
+      <div class="who2">
+        <b>QR <span class="tag">طلبات العملاء من اللينك</span></b>
+        <small>${paid.length} طلب QR مدفوع · مش محسوب على شيفت حد</small>
+        <div class="mini">
+          <span>مبيعات <b>${money(sales)}</b></span>
+          <span>كاش <b>${money(byM('cash'))}</b></span>
+          <span>فيزا <b>${money(byM('card'))}</b></span>
+          <span>محفظة <b>${money(byM('wallet'))}</b></span>
+          <span>تحويل <b>${money(byM('transfer'))}</b></span>
+        </div>
+      </div>
+    </div>`;
+  })();
+
   const events = [];
   T.orders.forEach(o => {
     (o.discountLog || []).forEach(e => events.push({at:e.at, ic:'−', t:(e.act === 'clear' ? 'اتشال خصم' : 'خصم') + ' على #' + o.code,
@@ -4697,7 +4719,7 @@ function renderTeam(){
   const outsideShiftRow = (() => {
     const inAnyShift = o => {
       const t = o.paidAt || o.createdAt || 0;
-      return T.shifts.some(s => t >= s.startedAt && t <= (s.endedAt || Date.now()));
+      return T.shifts.some(s => (!s.staffId || o.staffId === s.staffId) && t >= s.startedAt && t <= (s.endedAt || Date.now()));
     };
     const os = T.orders.filter(o => o.source !== 'qr' && !inAnyShift(o));
     if (!os.length) return '';
@@ -4758,7 +4780,7 @@ function renderTeam(){
       </div>
       <div class="card">
         <h3>الشيفتات <span>${T.shifts.length}</span></h3>
-        <div class="rbody">${shiftRows}${outsideShiftRow}</div>
+        <div class="rbody">${shiftRows}${outsideShiftRow}${qrRow}</div>
       </div>
       <div class="card loss" style="grid-column:1/-1">
         <h3>كشف الضياع <span>${events.length ? events.length + ' حركة' : ''}</span></h3>
