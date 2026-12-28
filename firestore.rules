@@ -153,6 +153,7 @@ service cloud.firestore {
         && (!('type' in d) || d.type in ['dine', 'takeaway'])
         && (!('tableId' in d) || d.tableId == null || d.tableId is string)
         && d.items is list && d.items.size() > 0 && d.items.size() <= 40
+        && d.items[0] is map
         && d.customer is map
         && d.customer.keys().hasOnly(['name', 'phone', 'address'])
         && d.customer.name is string && d.customer.name.size() >= 2 && d.customer.name.size() <= 80

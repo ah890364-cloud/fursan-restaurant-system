@@ -3052,15 +3052,32 @@ function orderTotal(o){
    والكمية بتتقفل بين ١ و٩٩، وأي صنف مش في المنيو بيتسجل بسعر صفر ويتعلّم. */
 function priceQrOrder(o){
   const menu = Array.isArray(db.menu) ? db.menu : [];
-  o.items = (Array.isArray(o.items) ? o.items : []).map(function(i){
-    const m = menu.find(function(x){ return x.id === i.id; })
-           || menu.find(function(x){ return x.name && x.name === i.name; });
+  const src = Array.isArray(o.items) ? o.items : [];
+  /* الزائر ممكن يبعت أي حاجة: null، نص، مصفوفة. بنرمي أي عنصر مش كائن
+     قبل أي قراءة، عشان شاشة الأوردرات متقعش. */
+  o.items = src.filter(function(i){
+    return !!i && typeof i === 'object' && !Array.isArray(i);
+  }).slice(0, 40).map(function(i){
+    const id = typeof i.id === 'string' ? i.id : '';
+    const nm = typeof i.name === 'string' ? i.name : '';
+    const m = (id && menu.find(function(x){ return x.id === id; }))
+           || (nm && menu.find(function(x){ return x.name && x.name === nm; }));
     const qty = Math.max(1, Math.min(99, Math.floor(Number(i.qty) || 1)));
-    const notes = String(i.notes || '').slice(0, 120);
+    const notes = String(i.notes == null ? '' : i.notes).slice(0, 120);
     return m
       ? {id: m.id, name: m.name, price: Number(m.price) || 0, qty: qty, notes: notes}
-      : {id: String(i.id || ''), name: 'صنف مش في المنيو', price: 0, qty: qty, notes: notes, unknown: true};
+      : {id: id || '', name: 'صنف مش في المنيو', price: 0, qty: qty, notes: notes, unknown: true};
   });
+  /* باقي الحقول اللي بتيجي من الزائر بتتنضف هي كمان */
+  const c = (o.customer && typeof o.customer === 'object' && !Array.isArray(o.customer)) ? o.customer : {};
+  o.customer = {
+    name: String(c.name == null ? '' : c.name).slice(0, 80),
+    phone: String(c.phone == null ? '' : c.phone).slice(0, 20),
+    address: String(c.address == null ? '' : c.address).slice(0, 200)
+  };
+  o.note = String(o.note == null ? '' : o.note).slice(0, 300);
+  o.tableId = (typeof o.tableId === 'string') ? o.tableId : null;
+  o.type = (o.type === 'dine' || o.type === 'takeaway') ? o.type : 'takeaway';
   o.pricedAt = Date.now();
 }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"'\x60]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','\x60':'&#96;'}[c])); }
