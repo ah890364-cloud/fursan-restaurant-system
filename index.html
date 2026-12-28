@@ -4142,11 +4142,14 @@ async function doJoinSignup(){
     } else { gateErr(authErrText(e)); return; }
   }
   try{
-    await FS.setDoc(FS.doc(DB, 'members', cred.user.uid), {
+    /* العضوية واستخدام الدعوة في batch واحدة — والدور هو دور الدعوة بالظبط */
+    const jb = FS.writeBatch(DB);
+    jb.set(FS.doc(DB, 'members', cred.user.uid), {
       uid: cred.user.uid, rid: inv.rid, role: inv.role, name: name || inv.name || email,
       email, inviteId: joinToken, at: Date.now()
     });
-    await FS.updateDoc(FS.doc(DB, 'invites', joinToken), {used: true, usedBy: cred.user.uid, usedAt: Date.now()});
+    jb.update(FS.doc(DB, 'invites', joinToken), {used: true, usedBy: cred.user.uid, usedAt: Date.now()});
+    await jb.commit();
     joinToken = null;
   }catch(e){ gateErr('الانضمام مش تم: ' + (e.code || e.message || '')); return; }
   await onUser(auth.currentUser);
