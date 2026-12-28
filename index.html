@@ -173,7 +173,7 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .cats button.on{color:#151009;background:linear-gradient(180deg,var(--gold2),var(--gold));border-color:var(--gold3)}
 .items{display:grid;gap:12px;grid-template-columns:1fr}
 @media(min-width:700px){.items{grid-template-columns:1fr 1fr}}
-.item{display:flex;gap:12px;align-items:center;padding:13px 14px;border-radius:14px;border:1px solid var(--line);
+.item{display:flex;min-width:0;gap:12px;align-items:center;padding:13px 14px;border-radius:14px;border:1px solid var(--line);
   background:linear-gradient(180deg,var(--panel2),var(--panel))}
 .item .thumb{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-size:22px;
   background:radial-gradient(circle at 30% 20%,rgba(217,178,95,.22),rgba(217,178,95,.05));
@@ -244,6 +244,8 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .kcard .acts{display:flex;gap:7px;margin-top:10px;flex-wrap:wrap}
 
 /* invoice */
+.voidmark{margin:0 0 10px;padding:8px 10px;border:2px dashed #b3261e;border-radius:8px;color:#b3261e;
+  font-weight:900;font-size:14px;text-align:center;letter-spacing:.3px;background:#fff2f0}
 .inv{max-width:460px;margin:0 auto;background:#fff;color:#151515;border-radius:16px;padding:22px;box-shadow:var(--shadow);
   font-family:'Tajawal',sans-serif}
 .inv .ih{text-align:center;border-bottom:2px dashed #ddd;padding-bottom:12px;margin-bottom:12px}
@@ -3513,6 +3515,7 @@ function renderInvoiceView(){
   const dateStr = d.toLocaleDateString('ar-EG-u-nu-latn',{day:'2-digit',month:'2-digit',year:'numeric'}) + ' · ' + d.toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'});
   $('#invoiceWrap').innerHTML = `
     <div class="inv" id="invoicePaper">
+      ${o.status==='canceled'?`<div class="voidmark">فاتورة ملغية — غير صالحة</div>`:''}
       <div class="ih">
         <b>${esc(db.settings.name)}</b>
         <small>فاتورة رقم ${esc(o.code)} · ${dateStr}</small>
@@ -3563,7 +3566,9 @@ function renderInvoiceView(){
           <option value="cash" ${o.payMethod!=='card'?'selected':''}>كاش</option>
           <option value="card" ${o.payMethod==='card'?'selected':''}>فيزا / كارت</option>
         </select></div>
-        <button class="btn gold" style="width:100%" onclick="markPaid('${o.id}')">${o.status==='paid'?'مدفوعة':'تسجيل الدفع'}</button>
+        ${o.status==='canceled'
+          ? `<div class="gerr" style="text-align:center">الفاتورة دي ملغية — مفيش دفع عليها</div>`
+          : `<button class="btn gold" style="width:100%" onclick="markPaid('${o.id}')">${o.status==='paid'?'مدفوعة':'تسجيل الدفع'}</button>`}
       </div>
       ${o.status!=='canceled'?`<button class="btn ghost" onclick="openDiscount('${o.id}')">خصم</button>
       ${o.status!=='paid'?`<button class="btn ghost" onclick="openRemoveItems('${o.id}')">شيل صنف</button>`:''}
@@ -3616,6 +3621,8 @@ function sendReview(id){
 
 function markPaid(id){
   const o = db.orders.find(x=>x.id===id); if(!o) return;
+  if(o.status === 'canceled'){ toast('الفاتورة دي ملغية — مينفعش تتسجل مدفوعة'); return; }
+  if(o.status === 'paid'){ toast('الفاتورة مدفوعة بالفعل'); return; }
   o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = actorName(); o.paidById = actorId();
   o.payMethod = ($('#payMethod')?.value) || o.payMethod || 'cash';
   save();
@@ -3757,7 +3764,7 @@ async function bootAuth(){
 
 async function onUser(user){
   currentUser = user || null;
-  if(!user){ session = null; member = null; cloud.code = null; if(window.FURSAN_SUB){ FURSAN_SUB.hide(); FURSAN_SUB.hideBanner(); } renderGate(); showGate(); return; }
+  if(!user){ session = null; member = null; cloud.code = null; if(window.FURSAN_SUB){ FURSAN_SUB.hide(); FURSAN_SUB.hideBanner(); } applySession(); renderGate(); showGate(); return; }
   let snap = null;
   try{ snap = await FS.getDoc(FS.doc(DB, 'members', user.uid)); }catch(e){ console.warn('member read', e); }
   if(!snap || !snap.exists()){
