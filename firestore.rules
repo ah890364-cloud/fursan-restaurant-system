@@ -280,12 +280,16 @@ service cloud.firestore {
             && get(invPath(request.resource.data.inviteId)).data.used == false
             && get(invPath(request.resource.data.inviteId)).data.email == request.auth.token.email)
         );
-      allow update: if roleIn(resource.data.rid, ['owner', 'manager'])
+      /* صاحب المطعم/العيادة محمي: مفيش مدير يغيّر دوره ولا يمسحه */
+      allow update: if resource.data.role != 'owner'
+        && roleIn(resource.data.rid, ['owner', 'manager'])
         && request.resource.data.rid == resource.data.rid
         && request.resource.data.uid == resource.data.uid
         && (request.resource.data.role == resource.data.role
             || request.resource.data.role in ['cashier', 'kitchen', 'waiter', 'manager']);
-      allow delete: if isAdmin() || (signedIn() && (request.auth.uid == uid || roleIn(resource.data.rid, ['owner', 'manager'])));
+      allow delete: if isAdmin()
+        || (signedIn() && resource.data.role != 'owner'
+            && (request.auth.uid == uid || roleIn(resource.data.rid, ['owner', 'manager'])));
     }
 
     // دعوات الفريق: التوكن هو السر، والإيميل هو القفل، والدور هو سقف الصلاحية
