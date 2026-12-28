@@ -123,6 +123,10 @@ service cloud.firestore {
     function kindLocked() {
       return request.resource.data.get('kind', '') == resource.data.get('kind', '');
     }
+    // مصدر السجل (qr / كاشير / لينك الحجز) مقفول بعد الإنشاء — أوردر عادي مايتحولش لـ QR والعكس.
+    function sourceLocked() {
+      return request.resource.data.get('source', '') == resource.data.get('source', '');
+    }
     // مفاتيح الفلوس وسجلات الإلغاء — الويتر مش بيمسكها خالص.
     function moneyKeys() {
       return ['paid', 'paidAt', 'paidBy', 'paidById', 'payments', 'payMethod',
@@ -164,11 +168,20 @@ service cloud.firestore {
       let newV = request.resource.data.get(k, []);
       return oldV is list && newV is list && newV.size() >= oldV.size() && newV.hasAll(oldV);
     }
-    // مسح سطر لازم يتسجل في removed — مفيش استثناء.
-    function removalLogged() {
-      return !('items' in request.resource.data.diff(resource.data).affectedKeys())
-        || request.resource.data.get('items', []).size() > resource.data.get('items', []).size()
-        || request.resource.data.get('removed', []).size() > resource.data.get('removed', []).size();
+    // سطور الكاشير:
+    // - إضافة سطر: لازم كل السطور القديمة تفضل زي ما هي (مفيش تغيير سعر أو كمية).
+    // - مسح سطر كامل: لازم كل السطور الباقية تكون زي ما هي، وremoved تزيد.
+    // - مسح جزئي (تقليل كمية سطر): نفس عدد السطور + removed تزيد (ده اللي بيسمح بتعديل الكمية).
+    function cashierItemsOk() {
+      let changed = 'items' in request.resource.data.diff(resource.data).affectedKeys();
+      let oldI = resource.data.get('items', []);
+      let newI = request.resource.data.get('items', []);
+      let moreRemoved = request.resource.data.get('removed', []).size() > resource.data.get('removed', []).size();
+      return !changed
+        || firstPricing()
+        || (newI.size() > oldI.size() && newI.hasAll(oldI))
+        || (newI.size() < oldI.size() && oldI.hasAll(newI) && moreRemoved)
+        || (newI.size() == oldI.size() && moreRemoved);
     }
     // التسعير بيتحدد مرة واحدة بس، وبعد كده مقفول — مفيش تغيير pricedAt بعدها.
     function pricedOnce() {
@@ -187,9 +200,10 @@ service cloud.firestore {
     function staffUpdateOk() {
       let r = myRole();
       return kindLocked()
+        && sourceLocked()
         && (r in ['owner', 'manager']
             || (r == 'cashier' && codeLocked() && canceledFrozen() && pricedOnce()
-                && (removalLogged() || firstPricing())
+                && cashierItemsOk()
                 && appendOnly('removed') && appendOnly('discountLog')
                 && appendOnly('payments') && appendOnly('refunds'))
             || (r == 'waiter' && waiterSafe() && waiterStatusOk() && (waiterItemsOk() || firstPricing())
