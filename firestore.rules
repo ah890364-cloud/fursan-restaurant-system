@@ -148,12 +148,30 @@ service cloud.firestore {
     function waiterSafe() {
       return !touched(moneyKeys()) && !touched(cancelKeys());
     }
+    // الويتر مش بيقفل فاتورة مدفوعة ولا بيلغي — القفل والإلغاء مش شغله.
+    function waiterStatusOk() {
+      return !('status' in request.resource.data.diff(resource.data).affectedKeys())
+        || !(request.resource.data.get('status', '') in ['paid', 'canceled']);
+    }
+    // الويتر بيضيف أصناف بس: مفيش تعديل سطر قديم ولا مسح سطر.
+    function waiterItemsOk() {
+      return !('items' in request.resource.data.diff(resource.data).affectedKeys())
+        || request.resource.data.get('items', []).hasAll(resource.data.get('items', []));
+    }
+    // مسح سطر لازم يتسجل في removed (أو يكون تسعير طلب QR، أو إضافة صنف).
+    function removalLogged() {
+      return !('items' in request.resource.data.diff(resource.data).affectedKeys())
+        || request.resource.data.get('items', []).size() > resource.data.get('items', []).size()
+        || request.resource.data.get('removed', []).size() > resource.data.get('removed', []).size()
+        || request.resource.data.get('pricedAt', 0) != resource.data.get('pricedAt', 0);
+    }
     function staffUpdateOk() {
       let r = myRole();
       return kindLocked()
         && (r in ['owner', 'manager']
-            || (r == 'cashier' && codeLocked() && canceledFrozen())
-            || (r == 'waiter' && waiterSafe() && codeLocked() && canceledFrozen())
+            || (r == 'cashier' && codeLocked() && canceledFrozen() && removalLogged())
+            || (r == 'waiter' && waiterSafe() && waiterStatusOk() && waiterItemsOk()
+                && codeLocked() && canceledFrozen())
             || (r == 'kitchen' && kitchenFieldsOnly()));
     }
     // عدّاد الاستخدام: بيزيد واحد بس مع كل سجل جديد، ومفيش لعب في السقف.

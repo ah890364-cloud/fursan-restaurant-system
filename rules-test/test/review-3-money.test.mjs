@@ -20,7 +20,9 @@ describe('٣) فلوس وخصم وإلغاء', () => {
                          { price: 1 }, { canceledBy: 'حد' }, { cancelReason: 'سبب' }]) {
       await assertFails(updateDoc(doc(db, `restaurants/${RID}/orders/o-3`), patch));
     }
-    await assertSucceeds(updateDoc(doc(db, `restaurants/${RID}/orders/o-3`), { items: [{ id: 'm1', name: 'برجر', price: 100, qty: 2 }] }));
+    /* الويتر بيضيف سطر جديد بس — مش بيعدّل سطر قديم */
+    await assertSucceeds(updateDoc(doc(db, `restaurants/${RID}/orders/o-3`),
+      { items: [{ id: 'm1', name: 'برجر', price: 100, qty: 1 }, { id: 'm2', name: 'بيبسي', price: 15, qty: 1 }] }));
   });
 
   it('الكاشير بيسجل دفع وخصم عادي', async () => {
