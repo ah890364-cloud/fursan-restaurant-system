@@ -13,8 +13,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Forsan System">
-<title>نظام مطاعم الفرسان — ديمو</title>
-<meta name="description" content="نظام مطاعم بسيط: منيو، ترابيزات، أوردر، شاشة مطبخ، وفاتورة واتساب. ديمو من وكالة الفرسان.">
+<title>نظام الفرسان — مطاعم</title>
+<meta name="description" content="نظام الفرسان لإدارة المطاعم: منيو وأسعار، ترابيزات، أوردرات، شاشة مطبخ، فاتورة واتساب، وتقارير — من وكالة الفرسان للتسويق الإلكتروني والاستثمار العقاري.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -2852,7 +2852,7 @@ var qrcode = function() {
 
 </script>
 <script>
-/* ===== نظام مطاعم الفرسان — ديمو يعمل بدون سيرفر (localStorage) ===== */
+/* ===== نظام الفرسان — يشتغل بدون سيرفر (localStorage) ===== */
 const KEY = 'fursan_rest_v1';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -4701,15 +4701,15 @@ function bootCloud(){
 
 /* ---------- boot ---------- */
 buildNav();
-$('#view-menu .toolbar').insertAdjacentHTML('beforeend', `<button class="btn ghost" onclick="resetDemo()" title="استعادة بيانات الديمو">إعادة ضبط</button>`);
+$('#view-menu .toolbar').insertAdjacentHTML('beforeend', `<button class="btn ghost" onclick="resetDemo()" title="استعادة البيانات الأصلية">إعادة ضبط</button>`);
 function resetDemo(){
   if(!isOwner()){ toast('إعادة الضبط لصاحب المطعم'); return; }
   const msg = cloud.code
-    ? 'ده هيمسح بيانات المطعم على كل الأجهزة ويرجّع بيانات الديمو. تمام؟'
-    : 'هيتم مسح كل التعديلات وترجيع بيانات الديمو الأصلية. تمام؟';
+    ? 'ده هيمسح بيانات المطعم على كل الأجهزة ويرجّع البيانات الأصلية. تمام؟'
+    : 'هيتم مسح كل التعديلات وترجيع البيانات الأصلية. تمام؟';
   if(!confirm(msg)) return;
   db = seedData(); state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:''};
-  save(); go('tables'); toast('تمت استعادة بيانات الديمو');
+  save(); go('tables'); toast('تمت استعادة البيانات الأصلية');
 }
 setInterval(()=>{ if(state.view==='kitchen') renderKitchen(); }, 30000);
 const qv = new URLSearchParams(location.search).get('v');
