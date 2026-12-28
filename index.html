@@ -3856,12 +3856,27 @@ function authErrText(e){
   return 'حصلت مشكلة: ' + ((e && e.message) || c || 'جرّب تاني');
 }
 
+/* App Check: بيمنع الطلبات اللي مش جاية من التطبيق نفسه (سكربتات وبوتات بتضرب السيرفر على طول).
+   بيتفعّل أول ما تحط مفتاح reCAPTCHA v3 من كونسول فايربيز: App Check ← Web ← reCAPTCHA v3.
+   سايبه مقفول بالافتراضي عشان مفيش حاجة تتوقف قبل ما المفتاح يتحط. */
+async function initAppCheck(app){
+  const ac = CFG.appCheck || {};
+  if(!ac.enabled || !ac.siteKey) return;
+  try{
+    const acMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app-check.js');
+    acMod.initializeAppCheck(app, {
+      provider: new acMod.ReCaptchaV3Provider(ac.siteKey),
+      isTokenAutoRefreshEnabled: true
+    });
+  }catch(e){ console.warn('appcheck', e); }
+}
 async function initFirebase(){
   if(DB && auth) return;
   const appMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js');
   authMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js');
   FS = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js');
   fbApp = appMod.initializeApp(CFG.firebase);
+  await initAppCheck(fbApp);
   DB = FS.getFirestore(fbApp);
   auth = authMod.getAuth(fbApp);
 }
@@ -5300,6 +5315,7 @@ async function custAuth(){
   const aMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js');
   const fMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js');
   const app = appMod.initializeApp(CFG.firebase, 'qr-menu');
+  await initAppCheck(app);
   cmMods = { auth: aMod.getAuth(app), db: fMod.getFirestore(app), fs: fMod, aMod: aMod };
   return cmMods;
 }
