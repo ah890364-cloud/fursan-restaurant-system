@@ -201,8 +201,8 @@
       cur = c;
       return null;
     }).then(function () {
-      /* LOCK10: الاشتراك بيتكتب الأول، والكود بيتعلّم مستخدم بعده —
-         عشان لو الكتابة فشلت (نت قطع) العميل ميتحرقش كوده */
+      /* الاشتراك وتعليم الكود «مستخدم» في batch واحدة:
+         يا الاتنين يحصلوا، يا ولا حاجة. والكود يتستخدم مرة واحدة بس — القواعد بتتأكد بـ getAfter. */
       var base = Math.max(n(state.sub && state.sub.end), Date.now());
       var months = n(cur.months) || 1;
       var sub = Object.assign({}, state.sub || {}, {
@@ -217,12 +217,13 @@
         payCount: (n(state.sub && state.sub.payCount) || 0) + 1,
         trial: false, by: 'code', code: code
       });
-      return fs.updateDoc(fs.doc(db, 'restaurants', rid), { sub: sub }).then(function () {
+      var b = fs.writeBatch(db);
+      b.update(fs.doc(db, 'restaurants', rid), { sub: sub });
+      b.update(fs.doc(db, 'codes', code), { used: true, usedBy: rid, usedByUid: state.uid || '', usedAt: Date.now() });
+      return b.commit().then(function () {
         state.sub = sub;
         state.status = statusOf(sub);
-        return fs.updateDoc(fs.doc(db, 'codes', code), { used: true, usedBy: rid, usedByUid: state.uid || '', usedAt: Date.now() })
-          .catch(function (e) { console.warn('code mark', e); })
-          .then(function () { return sub; });
+        return sub;
       });
     });
   }

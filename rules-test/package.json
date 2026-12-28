@@ -1,0 +1,11 @@
+{
+  "name": "fursan-rules-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "mocha --timeout 20000 test/*.mjs"
+  },
+  "devDependencies": {
+    "firebase-tools": "^13.35.1"
+  }
+}

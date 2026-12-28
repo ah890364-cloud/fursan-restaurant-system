@@ -3048,7 +3048,39 @@ function orderTotal(o){
   const disc = Math.min(sub + svc + fee, Math.max(0, Number(o.discount && o.discount.amount) || 0));
   return {sub, svc, fee, disc, total: sub + svc + fee - disc};
 }
-function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+/* طلب QR بيوصل من غير أسعار: السعر بيتاخد من منيو المطعم نفسه هنا،
+   والكمية بتتقفل بين ١ و٩٩، وأي صنف مش في المنيو بيتسجل بسعر صفر ويتعلّم. */
+function priceQrOrder(o){
+  const menu = Array.isArray(db.menu) ? db.menu : [];
+  const src = Array.isArray(o.items) ? o.items : [];
+  /* الزائر ممكن يبعت أي حاجة: null، نص، مصفوفة. بنرمي أي عنصر مش كائن
+     قبل أي قراءة، عشان شاشة الأوردرات متقعش. */
+  o.items = src.filter(function(i){
+    return !!i && typeof i === 'object' && !Array.isArray(i);
+  }).slice(0, 40).map(function(i){
+    const id = typeof i.id === 'string' ? i.id : '';
+    const nm = typeof i.name === 'string' ? i.name : '';
+    const m = (id && menu.find(function(x){ return x.id === id; }))
+           || (nm && menu.find(function(x){ return x.name && x.name === nm; }));
+    const qty = Math.max(1, Math.min(99, Math.floor(Number(i.qty) || 1)));
+    const notes = String(i.notes == null ? '' : i.notes).slice(0, 120);
+    return m
+      ? {id: m.id, name: m.name, price: Number(m.price) || 0, qty: qty, notes: notes}
+      : {id: id || '', name: 'صنف مش في المنيو', price: 0, qty: qty, notes: notes, unknown: true};
+  });
+  /* باقي الحقول اللي بتيجي من الزائر بتتنضف هي كمان */
+  const c = (o.customer && typeof o.customer === 'object' && !Array.isArray(o.customer)) ? o.customer : {};
+  o.customer = {
+    name: String(c.name == null ? '' : c.name).slice(0, 80),
+    phone: String(c.phone == null ? '' : c.phone).slice(0, 20),
+    address: String(c.address == null ? '' : c.address).slice(0, 200)
+  };
+  o.note = String(o.note == null ? '' : o.note).slice(0, 300);
+  o.tableId = (typeof o.tableId === 'string') ? o.tableId : null;
+  o.type = (o.type === 'dine' || o.type === 'takeaway') ? o.type : 'takeaway';
+  o.pricedAt = Date.now();
+}
+function esc(s){ return String(s==null?'':s).replace(/[&<>"'\x60]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','\x60':'&#96;'}[c])); }
 
 /* ---------- تسجيل الحركات: مين عمل إيه وامتى ---------- */
 function actorName(){ return session ? (session.name || session.email || '—') : 'من غير حساب'; }
@@ -3097,10 +3129,10 @@ function closeShiftById(id){
 /* ---------- navigation ---------- */
 function buildNav(){
   const list = VIEWS.filter(v => canView(v.id));
-  const html = list.map(v=>`<button data-v="${v.id}" onclick="go('${v.id}')"><span class="ic">${v.ic}</span>${v.label}</button>`).join('');
+  const html = list.map(v=>`<button data-v="${v.id}" onclick="go(this.dataset.a)" data-a="${esc(v.id)}"><span class="ic">${v.ic}</span>${v.label}</button>`).join('');
   $('#tabs').innerHTML = html;
   const b = $('#bnav');
-  b.innerHTML = list.map(v=>`<button data-v="${v.id}" onclick="go('${v.id}')"><span class="ic">${v.ic}</span>${v.short||v.label}</button>`).join('');
+  b.innerHTML = list.map(v=>`<button data-v="${v.id}" onclick="go(this.dataset.a)" data-a="${esc(v.id)}"><span class="ic">${v.ic}</span>${v.short||v.label}</button>`).join('');
   b.style.gridTemplateColumns = 'repeat(' + Math.max(1, list.length) + ',1fr)';
 }
 function go(v){
@@ -3123,7 +3155,7 @@ function go(v){
 /* ---------- MENU ---------- */
 function renderMenu(){
   const cats = [{id:'all', name:'الكل'}, ...db.cats];
-  $('#menuCats').innerHTML = cats.map(c=>`<button class="${state.menuCat===c.id?'on':''}" onclick="state.menuCat='${c.id}';renderMenu()">${esc(c.name)}</button>`).join('');
+  $('#menuCats').innerHTML = cats.map(c=>`<button class="${state.menuCat===c.id?'on':''}" onclick="state.menuCat=this.dataset.a;renderMenu()" data-a="${esc(c.id)}">${esc(c.name)}</button>`).join('');
   const list = db.menu.filter(m => state.menuCat==='all' || m.cat===state.menuCat);
   $('#menuItems').innerHTML = list.length ? list.map(m=>{
     const c = db.cats.find(x=>x.id===m.cat);
@@ -3131,7 +3163,7 @@ function renderMenu(){
       <div class="thumb">${ICO.plate}</div>
       <div class="info"><b>${esc(m.name)}</b><small>${esc(c?c.name:'')}${m.desc?' · '+esc(m.desc):''}</small></div>
       <div class="price">${money(m.price)}${Number(m.cost) ? `<small style="display:block;color:var(--muted);font-size:10.5px;font-weight:600">تكلفة ${money(m.cost)}</small>` : ''}</div>
-      <button class="iconbtn" title="تعديل" onclick="openItem('${m.id}')">${ICO.pencil}</button>
+      <button class="iconbtn" title="تعديل" onclick="openItem(this.dataset.a)" data-a="${esc(m.id)}">${ICO.pencil}</button>
     </div>`;
   }).join('') : `<div class="empty">مفيش أصناف في القسم ده. اضغط «+ صنف جديد».</div>`;
 }
@@ -3143,11 +3175,11 @@ function openItem(id){
       <div class="field"><label>السعر (ج)</label><input id="fPrice" type="number" min="0" step="1" value="${m.price}"></div>
       <div class="field"><label>التكلفة (ج)</label><input id="fCost" type="number" min="0" step="1" value="${Number(m.cost)||0}" placeholder="تكلفة الصنف"></div>
     </div>
-    <div class="field"><label>القسم</label><select id="fCat">${db.cats.map(c=>`<option value="${c.id}" ${c.id===m.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>القسم</label><select id="fCat">${db.cats.map(c=>`<option value="${esc(c.id)}" ${c.id===m.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
     <div class="field"><label>وصف قصير (اختياري)</label><input id="fDesc" value="${esc(m.desc)}"></div>
     <div class="modal-acts">
-      <button class="btn gold" onclick="saveItem('${id||''}')">حفظ</button>
-      ${id?`<button class="btn danger" onclick="delItem('${id}')">حذف</button>`:''}
+      <button class="btn gold" onclick="saveItem(this.dataset.a)" data-a="${esc(id||'')}">حفظ</button>
+      ${id?`<button class="btn danger" onclick="delItem(this.dataset.a)" data-a="${esc(id)}">حذف</button>`:''}
       <button class="btn ghost" onclick="closeModal()">إلغاء</button>
     </div>`;
   showModal(); setTimeout(()=>$('#fName').focus(), 80);
@@ -3190,7 +3222,7 @@ function renderTables(){
     <div class="stat"><small>طلبات جاهزة</small><b>${ready}</b></div>`;
   $('#tablesGrid').innerHTML = db.tables.map(t=>{
     const s = tableState(t);
-    return `<button class="table-card ${s.cls}" onclick="tableTap('${t.id}')">
+    return `<button class="table-card ${s.cls}" onclick="tableTap(this.dataset.a)" data-a="${esc(t.id)}">
       <div class="num">ترابيزة ${esc(t.name)}</div>
       <div class="cap"><span class="dot ${s.cls}"></span>${s.label} · ${t.seats} أفراد</div>
       ${s.order?`<div class="amount">${money(s.amount)} · ${s.order.items.reduce((a,i)=>a+i.qty,0)} صنف</div>`:`<div class="amount" style="color:var(--muted)">اضغط لبدء أوردر</div>`}
@@ -3213,13 +3245,13 @@ function renderPos(){
   const sel = $('#orderTable');
   sel.innerHTML = `<option value="">اختار ترابيزة…</option>` + db.tables.map(t=>{
     const s = tableState(t);
-    return `<option value="${t.id}" ${state.cart.tableId===t.id?'selected':''}>ترابيزة ${esc(t.name)}${s.cls!=='free'?' — مشغولة':''}</option>`;
+    return `<option value="${esc(t.id)}" ${state.cart.tableId===t.id?'selected':''}>ترابيزة ${esc(t.name)}${s.cls!=='free'?' — مشغولة':''}</option>`;
   }).join('');
   const cats = [{id:'all', name:'الكل'}, ...db.cats];
-  $('#posCats').innerHTML = cats.map(c=>`<button class="${state.posCat===c.id?'on':''}" onclick="state.posCat='${c.id}';renderPos()">${esc(c.name)}</button>`).join('');
+  $('#posCats').innerHTML = cats.map(c=>`<button class="${state.posCat===c.id?'on':''}" onclick="state.posCat=this.dataset.a;renderPos()" data-a="${esc(c.id)}">${esc(c.name)}</button>`).join('');
   const list = db.menu.filter(m => state.posCat==='all' || m.cat===state.posCat);
   $('#posItems').innerHTML = list.length ? list.map(m=>`
-    <button class="pos-item" onclick="addToCart('${m.id}')">
+    <button class="pos-item" onclick="addToCart(this.dataset.a)" data-a="${esc(m.id)}">
       <b>${esc(m.name)}</b>
       <span>${money(m.price)}</span>
     </button>`).join('') : `<div class="empty" style="grid-column:1/-1">المنيو فاضي — ضيف أصناف من صفحة المنيو.</div>`;
@@ -3243,7 +3275,7 @@ function lineNote(id){
   const line = state.cart.items.find(i=>i.id===id); if(!line) return;
   $('#modalBox').innerHTML = `<h3>ملاحظة على ${esc(line.name)}</h3>
     <div class="field"><label>ملاحظة للمطبخ</label><textarea id="lNote" rows="3" placeholder="مثال: بدون بصل، مشوي كويس…">${esc(line.notes)}</textarea></div>
-    <div class="modal-acts"><button class="btn gold" onclick="saveNote('${id}')">حفظ</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
+    <div class="modal-acts"><button class="btn gold" onclick="saveNote(this.dataset.a)" data-a="${esc(id)}">حفظ</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
   showModal(); setTimeout(()=>$('#lNote').focus(), 80);
 }
 function saveNote(id){
@@ -3266,9 +3298,9 @@ function renderCart(){
       <div class="cart-line">
         <div class="t"><b>${esc(i.name)}</b><small>${money(i.price)}${i.notes?' · '+esc(i.notes):''}</small></div>
         <div class="qty">
-          <button onclick="changeQty('${i.id}',-1)">−</button><b>${i.qty}</b><button onclick="changeQty('${i.id}',1)">+</button>
+          <button onclick="changeQty(this.dataset.a,-1)" data-a="${esc(i.id)}">−</button><b>${esc(i.qty)}</b><button onclick="changeQty(this.dataset.a,1)" data-a="${esc(i.id)}">+</button>
         </div>
-        <button class="iconbtn" title="ملاحظة" onclick="lineNote('${i.id}')">${ICO.note}</button>
+        <button class="iconbtn" title="ملاحظة" onclick="lineNote(this.dataset.a)" data-a="${esc(i.id)}">${ICO.note}</button>
       </div>`).join('') : `<div class="empty">اختار أصناف من المنيو.</div>`}
     <div class="totals">
       <div><span>الإجمالي</span><span>${money(sub)}</span></div>
@@ -3339,7 +3371,7 @@ function extLineNote(id){
   const line = state.ext.items.find(i=>i.id===id); if(!line) return;
   $('#modalBox').innerHTML = `<h3>ملاحظة على ${esc(line.name)}</h3>
     <div class="field"><label>ملاحظة للمطبخ</label><textarea id="lNote" rows="3" placeholder="مثال: بدون بصل، مشوي كويس…">${esc(line.notes)}</textarea></div>
-    <div class="modal-acts"><button class="btn gold" onclick="saveExtNote('${id}')">حفظ</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
+    <div class="modal-acts"><button class="btn gold" onclick="saveExtNote(this.dataset.a)" data-a="${esc(id)}">حفظ</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
   showModal(); setTimeout(()=>$('#lNote').focus(), 80);
 }
 function saveExtNote(id){
@@ -3353,10 +3385,10 @@ function renderExt(){
   const c = state.ext;
   const isDlv = c.type === 'delivery';
   const cats = [{id:'all', name:'الكل'}, ...db.cats];
-  $('#extCats').innerHTML = cats.map(x=>`<button class="${c.cat===x.id?'on':''}" onclick="state.ext.cat='${x.id}';renderExt()">${esc(x.name)}</button>`).join('');
+  $('#extCats').innerHTML = cats.map(x=>`<button class="${c.cat===x.id?'on':''}" onclick="state.ext.cat=this.dataset.a;renderExt()" data-a="${esc(x.id)}">${esc(x.name)}</button>`).join('');
   const list = db.menu.filter(m => c.cat==='all' || m.cat===c.cat);
   $('#extItems').innerHTML = list.length ? list.map(m=>`
-    <button class="pos-item" onclick="extAdd('${m.id}')">
+    <button class="pos-item" onclick="extAdd(this.dataset.a)" data-a="${esc(m.id)}">
       <b>${esc(m.name)}</b>
       <span>${money(m.price)}</span>
     </button>`).join('') : `<div class="empty" style="grid-column:1/-1">المنيو فاضي — ضيف أصناف من صفحة المنيو.</div>`;
@@ -3379,9 +3411,9 @@ function renderExt(){
       <div class="cart-line">
         <div class="t"><b>${esc(i.name)}</b><small>${money(i.price)}${i.notes?' · '+esc(i.notes):''}</small></div>
         <div class="qty">
-          <button onclick="extQty('${i.id}',-1)">−</button><b>${i.qty}</b><button onclick="extQty('${i.id}',1)">+</button>
+          <button onclick="extQty(this.dataset.a,-1)" data-a="${esc(i.id)}">−</button><b>${esc(i.qty)}</b><button onclick="extQty(this.dataset.a,1)" data-a="${esc(i.id)}">+</button>
         </div>
-        <button class="iconbtn" title="ملاحظة" onclick="extLineNote('${i.id}')">${ICO.note}</button>
+        <button class="iconbtn" title="ملاحظة" onclick="extLineNote(this.dataset.a)" data-a="${esc(i.id)}">${ICO.note}</button>
       </div>`).join('') : `<div class="empty">اختار أصناف من المنيو.</div>`}
     <div class="totals">
       <div><span>الإجمالي</span><span>${money(sub)}</span></div>
@@ -3401,10 +3433,10 @@ function renderExt(){
     <div class="rbody" style="padding:10px 16px 14px">
     ${ext.length ? ext.map(o=>`
       <div class="rrow">
-        <span><span class="tag ${o.type}">${typeName(o)}</span> #${esc(o.code)} — ${esc((o.customer&&o.customer.name)||'من غير اسم')}
+        <span><span class="tag ${esc(o.type)}">${typeName(o)}</span> #${esc(o.code)} — ${esc((o.customer&&o.customer.name)||'من غير اسم')}
           <small><bdi>${esc((o.customer&&o.customer.phone)||'')}</bdi>${o.customer&&o.customer.address?' · '+esc(o.customer.address):''} · ${stName(o.status)}</small></span>
         <b>${money(orderMoney(o))}</b>
-        <button class="btn sm ghost" onclick="state.invOrder='${o.id}';go('invoice')">فاتورة</button>
+        <button class="btn sm ghost" onclick="state.invOrder=this.dataset.a;go('invoice')" data-a="${esc(o.id)}">فاتورة</button>
       </div>`).join('') : `<div class="empty">مفيش طلبات خارجية لسه</div>`}
     </div>`;
 }
@@ -3444,19 +3476,19 @@ function renderKitchen(){
   const mins = ts => Math.max(0, Math.round((Date.now()-ts)/60000));
   const card = (o, cls, nextLabel, nextStatus) => `
     <div class="kcard ${cls}">
-      <div class="kh"><b>${tbl(o)} · #${o.code}</b><span>منذ ${mins(o.sentAt||o.createdAt)} د</span></div>
+      <div class="kh"><b>${tbl(o)} · #${esc(o.code)}</b><span>منذ ${mins(o.sentAt||o.createdAt)} د</span></div>
       ${isExternal(o)?`<div class="cust">
-        <span class="tag ${o.type}">${typeName(o)}</span>
+        <span class="tag ${esc(o.type)}">${typeName(o)}</span>
         <b style="margin-inline-start:4px">${esc((o.customer&&o.customer.name)||'من غير اسم')}</b>
         <a href="tel:${esc((o.customer&&o.customer.phone)||'')}"><bdi>${esc((o.customer&&o.customer.phone)||'')}</bdi></a>
         ${o.customer&&o.customer.address?`<small>${esc(o.customer.address)}</small>`:''}
       </div>`:''}
-      <ul>${o.items.map(i=>`<li>${i.qty}× ${esc(i.name)}${i.notes?` <span style="color:var(--gold2)">(${esc(i.notes)})</span>`:''}</li>`).join('')}</ul>
+      <ul>${o.items.map(i=>`<li>${esc(i.qty)}× ${esc(i.name)}${i.notes?` <span style="color:var(--gold2)">(${esc(i.notes)})</span>`:''}</li>`).join('')}</ul>
       ${o.note?`<div class="note">${esc(o.note)}</div>`:''}
       <div class="acts">
-        <button class="btn sm gold" onclick="advance('${o.id}','${nextStatus}')">${nextLabel}</button>
-        <button class="btn sm ghost" onclick="state.invOrder='${o.id}';go('invoice')">الفاتورة</button>
-        <button class="btn sm danger" onclick="cancelOrder('${o.id}')">إلغاء</button>
+        <button class="btn sm gold" onclick="advance(this.dataset.a,this.dataset.b)" data-a="${esc(o.id)}" data-b="${esc(nextStatus)}">${nextLabel}</button>
+        <button class="btn sm ghost" onclick="state.invOrder=this.dataset.a;go('invoice')" data-a="${esc(o.id)}">الفاتورة</button>
+        <button class="btn sm danger" onclick="cancelOrder(this.dataset.a)" data-a="${esc(o.id)}">إلغاء</button>
       </div>
     </div>`;
   $('#kNew').innerHTML   = groups.new.length   ? groups.new.map(o=>card(o,'new','ابدأ التحضير','prep')).join('')       : `<div class="empty">مفيش طلبات جديدة</div>`;
@@ -3512,7 +3544,7 @@ function renderInvoiceView(){
   $('#invOrder').innerHTML = list.length ? list.map(o=>{
     const t = db.tables.find(x=>x.id===o.tableId);
     const st = {new:'جديد', prep:'في المطبخ', ready:'جاهز', served:'تم التسليم', paid:'مدفوعة', canceled:'ملغية'}[o.status]||o.status;
-    return `<option value="${o.id}" ${state.invOrder===o.id?'selected':''}>#${o.code} — ${esc(whereLabel(o))} — ${st}</option>`;
+    return `<option value="${esc(o.id)}" ${state.invOrder===o.id?'selected':''}>#${esc(o.code)} — ${esc(whereLabel(o))} — ${st}</option>`;
   }).join('') : `<option value="">مفيش أوردرات</option>`;
   const o = db.orders.find(x=>x.id===state.invOrder);
   if(!o){ $('#invoiceWrap').innerHTML = `<div class="empty">مفيش فاتورة. اعمل أوردر الأول من صفحة «أوردر».</div>`; return; }
@@ -3544,7 +3576,7 @@ function renderInvoiceView(){
       </div>`:''}
       <table>
         <thead><tr><th>الصنف</th><th>كمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
-        <tbody>${o.items.map(i=>`<tr><td>${esc(i.name)}${i.notes?`<div style="font-size:11px;color:#888">${esc(i.notes)}</div>`:''}</td><td>${i.qty}</td><td>${money(i.price)}</td><td>${money(i.price*i.qty)}</td></tr>`).join('')}</tbody>
+        <tbody>${o.items.map(i=>`<tr><td>${esc(i.name)}${i.notes?`<div style="font-size:11px;color:#888">${esc(i.notes)}</div>`:''}</td><td>${esc(i.qty)}</td><td>${money(i.price)}</td><td>${money(i.price*i.qty)}</td></tr>`).join('')}</tbody>
       </table>
       <div style="margin-top:12px">
         <div class="tr"><span>الإجمالي</span><span>${money(sub)}</span></div>
@@ -3569,9 +3601,9 @@ function renderInvoiceView(){
     </div>
     <div class="inv-actions">
       <button class="btn ghost" onclick="window.print()">طباعة (٨٠ مم)</button>
-      <button class="btn ghost" onclick="thermalPrint('${o.id}')">طابعة حرارية مباشرة</button>
+      <button class="btn ghost" onclick="thermalPrint(this.dataset.a)" data-a="${esc(o.id)}">طابعة حرارية مباشرة</button>
       <button class="btn wa" onclick="sendWhats()">إرسال واتساب</button>
-      <button class="btn wa" onclick="sendReview('${o.id}')">اطلب تقييم على جوجل</button>
+      <button class="btn wa" onclick="sendReview(this.dataset.a)" data-a="${esc(o.id)}">اطلب تقييم على جوجل</button>
       <div class="full">
         <div class="field" style="margin:0 0 8px"><label>رقم العميل على واتساب (اختياري)</label><input id="waPhone" value="${esc(state.waPhone||'')}" oninput="state.waPhone=this.value" placeholder="01xxxxxxxxx" inputmode="tel"></div>
         ${o.status==='canceled'
@@ -3587,13 +3619,13 @@ function renderInvoiceView(){
                <option value="wallet">محفظة</option>
                <option value="transfer">تحويل</option>
              </select></div>
-             <button class="btn gold" style="width:100%" onclick="recordPayment('${o.id}')">${paidOf(o)>0?'تحصيل الباقي':'تسجيل الدفع'}</button>`
+             <button class="btn gold" style="width:100%" onclick="recordPayment(this.dataset.a)" data-a="${esc(o.id)}">${paidOf(o)>0?'تحصيل الباقي':'تسجيل الدفع'}</button>`
              : `<div class="hint" style="text-align:center;padding:6px 0">الفاتورة مدفوعة بالكامل</div>`}`}
       </div>
-      ${paidOf(o)>0 && (paidOf(o)-refundedOf(o))>0.005 ? `<button class="btn ghost" onclick="openRefund('${o.id}')">استرداد</button>` : ''}
-      ${o.status!=='canceled'?`<button class="btn ghost" onclick="openDiscount('${o.id}')">خصم</button>
-      ${o.status!=='paid'?`<button class="btn ghost" onclick="openRemoveItems('${o.id}')">شيل صنف</button>`:''}
-      <button class="btn danger" onclick="cancelOrder('${o.id}')">إلغاء الفاتورة</button>`:`<div class="full"><div class="gerr" style="text-align:center">الفاتورة دي ملغية${o.cancelReason?' — '+esc(o.cancelReason):''}${o.canceledBy?' · '+esc(o.canceledBy):''}${o.kitchenStarted?' · المطبخ كان بدأ فيها':''}</div></div>`}
+      ${paidOf(o)>0 && (paidOf(o)-refundedOf(o))>0.005 ? `<button class="btn ghost" onclick="openRefund(this.dataset.a)" data-a="${esc(o.id)}">استرداد</button>` : ''}
+      ${o.status!=='canceled'?`<button class="btn ghost" onclick="openDiscount(this.dataset.a)" data-a="${esc(o.id)}">خصم</button>
+      ${o.status!=='paid'?`<button class="btn ghost" onclick="openRemoveItems(this.dataset.a)" data-a="${esc(o.id)}">شيل صنف</button>`:''}
+      <button class="btn danger" onclick="cancelOrder(this.dataset.a)" data-a="${esc(o.id)}">إلغاء الفاتورة</button>`:`<div class="full"><div class="gerr" style="text-align:center">الفاتورة دي ملغية${o.cancelReason?' — '+esc(o.cancelReason):''}${o.canceledBy?' · '+esc(o.canceledBy):''}${o.kitchenStarted?' · المطبخ كان بدأ فيها':''}</div></div>`}
     </div>`;
 }
 function selectInvoice(id){ state.invOrder = id; renderInvoiceView(); }
@@ -3712,7 +3744,7 @@ function openRefund(id){
     </select></div>
     <div class="field"><label>السبب (اختياري)</label><input id="rfWhy" placeholder="مثال: العميل مشي / طلب غلط"></div>
     <div class="gerr" id="rfErr"></div>
-    <div class="modal-acts"><button class="btn danger" onclick="doRefund('${id}')">تأكيد الاسترداد</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
+    <div class="modal-acts"><button class="btn danger" onclick="doRefund(this.dataset.a)" data-a="${esc(id)}">تأكيد الاسترداد</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
   showModal();
 }
 function doRefund(id){
@@ -3841,12 +3873,27 @@ function authErrText(e){
   return 'حصلت مشكلة: ' + ((e && e.message) || c || 'جرّب تاني');
 }
 
+/* App Check: بيمنع الطلبات اللي مش جاية من التطبيق نفسه (سكربتات وبوتات بتضرب السيرفر على طول).
+   بيتفعّل أول ما تحط مفتاح reCAPTCHA v3 من كونسول فايربيز: App Check ← Web ← reCAPTCHA v3.
+   سايبه مقفول بالافتراضي عشان مفيش حاجة تتوقف قبل ما المفتاح يتحط. */
+async function initAppCheck(app){
+  const ac = CFG.appCheck || {};
+  if(!ac.enabled || !ac.siteKey) return;
+  try{
+    const acMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app-check.js');
+    acMod.initializeAppCheck(app, {
+      provider: new acMod.ReCaptchaV3Provider(ac.siteKey),
+      isTokenAutoRefreshEnabled: true
+    });
+  }catch(e){ console.warn('appcheck', e); }
+}
 async function initFirebase(){
   if(DB && auth) return;
   const appMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js');
   authMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js');
   FS = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js');
   fbApp = appMod.initializeApp(CFG.firebase);
+  await initAppCheck(fbApp);
   DB = FS.getFirestore(fbApp);
   auth = authMod.getAuth(fbApp);
 }
@@ -4142,11 +4189,14 @@ async function doJoinSignup(){
     } else { gateErr(authErrText(e)); return; }
   }
   try{
-    await FS.setDoc(FS.doc(DB, 'members', cred.user.uid), {
+    /* العضوية واستخدام الدعوة في batch واحدة — والدور هو دور الدعوة بالظبط */
+    const jb = FS.writeBatch(DB);
+    jb.set(FS.doc(DB, 'members', cred.user.uid), {
       uid: cred.user.uid, rid: inv.rid, role: inv.role, name: name || inv.name || email,
       email, inviteId: joinToken, at: Date.now()
     });
-    await FS.updateDoc(FS.doc(DB, 'invites', joinToken), {used: true, usedBy: cred.user.uid, usedAt: Date.now()});
+    jb.update(FS.doc(DB, 'invites', joinToken), {used: true, usedBy: cred.user.uid, usedAt: Date.now()});
+    await jb.commit();
     joinToken = null;
   }catch(e){ gateErr('الانضمام مش تم: ' + (e.code || e.message || '')); return; }
   await onUser(auth.currentUser);
@@ -4233,7 +4283,7 @@ async function openStaff(){
   try{
     const q = FS.query(FS.collection(DB, 'members'), FS.where('rid', '==', member.rid));
     const snap = await FS.getDocs(q);
-    snap.forEach(d => list.push(Object.assign({uid: d.id}, d.data())));
+    snap.forEach(d => list.push(Object.assign({}, d.data(), {uid: d.id})));
   }catch(e){ console.warn('staff list', e); }
   list.sort((a,b)=> (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0));
   const links = (Array.isArray(db.settings.staffInvites) ? db.settings.staffInvites : []).filter(i => !i.used);
@@ -4241,7 +4291,7 @@ async function openStaff(){
     <p class="syncnote">كل عامل بيدخل بإيميله وباسورده من الشاشة الأولى. الدور هو اللي بيحدد يشوف إيه.</p>
     ${list.map(s=>`<div class="staffrow">
       <div class="nm"><bdi>${esc(s.name || s.email || '')}</bdi><small>${ROLE_NAME[s.role] || s.role} · <bdi>${esc(s.email || '')}</bdi></small></div>
-      ${s.role === 'owner' ? '' : `<button class="btn danger sm" onclick="delStaff('${s.uid}')">حذف</button>`}
+      ${s.role === 'owner' ? '' : `<button class="btn danger sm" onclick="delStaff(this.dataset.a)" data-a="${esc(s.uid)}">حذف</button>`}
     </div>`).join('') || `<div class="empty">مفيش عمال لسه</div>`}
     <div class="sep"></div>
     <div class="field"><label>اسم العامل</label><input id="sName" placeholder="مثال: محمد" autocomplete="off"></div>
@@ -4259,7 +4309,7 @@ async function openStaff(){
     </div>
     ${links.length ? `<div class="sep"></div><div class="hint">دعوات مفتوحة:</div>` + links.map(i=>`
       <div class="staffrow"><div class="nm">${esc(i.name)} · ${ROLE_NAME[i.role] || i.role}<small><bdi>${esc(i.email)}</bdi></small></div>
-      <button class="btn ghost sm" onclick="copyTxt('${esc(inviteLink(i.token))}')">نسخ اللينك</button></div>`).join('') : ''}`;
+      <button class="btn ghost sm" onclick="copyTxt(this.dataset.a)" data-a="${esc(inviteLink(i.token))}">نسخ اللينك</button></div>`).join('') : ''}`;
 }
 
 function inviteLink(token){
@@ -4369,7 +4419,7 @@ function cancelOrder(id){
     $('#modalBox').innerHTML = `<h3>إلغاء #${esc(o.code)}</h3>
       <div class="field"><label>سبب الإلغاء</label><input id="cancelWhy" placeholder="مثال: العميل مشي / طلب غلط"></div>
       <div class="modal-acts">
-        <button class="btn danger" onclick="doCancel('${id}')">تأكيد الإلغاء</button>
+        <button class="btn danger" onclick="doCancel(this.dataset.a)" data-a="${esc(id)}">تأكيد الإلغاء</button>
         <button class="btn ghost" onclick="closeModal()">رجوع</button>
       </div>`;
     showModal();
@@ -4405,8 +4455,8 @@ function openDiscount(id){
       <div class="field"><label>السبب</label><input id="dWhy" value="${esc(o.discount ? o.discount.reason : '')}" placeholder="مثال: عرض / صاحب المكان"></div>
       <div class="gerr" id="dErr"></div>
       <div class="modal-acts">
-        <button class="btn gold" onclick="doDiscount('${id}')">تطبيق</button>
-        ${o.discount ? `<button class="btn ghost" onclick="clearDiscount('${id}')">شيل الخصم</button>` : ''}
+        <button class="btn gold" onclick="doDiscount(this.dataset.a)" data-a="${esc(id)}">تطبيق</button>
+        ${o.discount ? `<button class="btn ghost" onclick="clearDiscount(this.dataset.a)" data-a="${esc(id)}">شيل الخصم</button>` : ''}
         <button class="btn ghost" onclick="closeModal()">إلغاء</button>
       </div>`;
     showModal();
@@ -4441,8 +4491,8 @@ function openRemoveItems(id){
   $('#modalBox').innerHTML = `<h3>شيل صنف من #${esc(o.code)}</h3>
     <p class="syncnote">أي صنف بيتشال بيتسجل باسمك ووقته، ويبان في شاشة الفريق وتقرير الشيفت.</p>
     ${o.items.map((i,ix)=>`<div class="staffrow">
-      <div class="nm">${esc(i.name)} × ${i.qty}<small>${money(i.price)} · إجمالي ${money(i.price*i.qty)}</small></div>
-      <button class="btn danger sm" onclick="askRemoveItem('${o.id}',${ix})">شيل</button>
+      <div class="nm">${esc(i.name)} × ${esc(i.qty)}<small>${money(i.price)} · إجمالي ${money(i.price*i.qty)}</small></div>
+      <button class="btn danger sm" onclick="askRemoveItem(this.dataset.a,${ix})" data-a="${esc(o.id)}">شيل</button>
     </div>`).join('') || `<div class="empty">مفيش أصناف في الفاتورة</div>`}
     <div class="modal-acts"><button class="btn ghost" onclick="closeModal()">إغلاق</button></div>`;
   showModal();
@@ -4451,13 +4501,13 @@ function askRemoveItem(orderId, ix){
   const o = db.orders.find(x => x.id === orderId); if(!o) return;
   const it = o.items[ix]; if(!it) return;
   $('#modalBox').innerHTML = `<h3>شيل ${esc(it.name)}</h3>
-    <div class="field"><label>الكمية اللي هتتشال (من ${it.qty})</label>
-      <input id="rmQty" type="number" min="1" max="${it.qty}" step="1" value="${it.qty}" inputmode="numeric"></div>
+    <div class="field"><label>الكمية اللي هتتشال (من ${esc(it.qty)})</label>
+      <input id="rmQty" type="number" min="1" max="${esc(it.qty)}" step="1" value="${esc(it.qty)}" inputmode="numeric"></div>
     <div class="field"><label>السبب</label><input id="rmWhy" placeholder="مثال: العميل غيّر طلبه"></div>
     <div class="gerr" id="rmErr"></div>
     <div class="modal-acts">
-      <button class="btn danger" onclick="doRemoveItem('${orderId}',${ix})">تأكيد الشيل</button>
-      <button class="btn ghost" onclick="openRemoveItems('${orderId}')">رجوع</button>
+      <button class="btn danger" onclick="doRemoveItem(this.dataset.a,${ix})" data-a="${esc(orderId)}">تأكيد الشيل</button>
+      <button class="btn ghost" onclick="openRemoveItems(this.dataset.a)" data-a="${esc(orderId)}">رجوع</button>
     </div>`;
   showModal();
   setTimeout(()=>{ const el = $('#rmQty'); if(el){ el.focus(); el.select(); } }, 90);
@@ -4711,7 +4761,7 @@ function renderTeam(){
           <span>إلغاءات <b>${canc.length} · ${money(cancAmt)}</b></span>
         </div>
       </div>
-      ${(!s.endedAt && isOwner()) ? `<button class="btn ghost sm" onclick="closeShiftById('${s.id}')">اقفل</button>` : ''}
+      ${(!s.endedAt && isOwner()) ? `<button class="btn ghost sm" onclick="closeShiftById(this.dataset.a)" data-a="${esc(s.id)}">اقفل</button>` : ''}
     </div>`;
   }).join('') : `<div class="empty">مفيش شيفتات مسجلة في اليوم ده — كل عامل يضغط «بدء الشيفت» أول ما يبدأ.</div>`;
 
@@ -4774,7 +4824,7 @@ function renderTeam(){
           <div class="field" style="margin:0 0 6px"><label>الكاش اللي العامل عدّه</label>
             <input id="cashCounted" type="number" min="0" step="1" placeholder="0" value="${lastCheck ? lastCheck.counted : ''}"></div>
           <div class="gerr" id="cashErr"></div>
-          <button class="btn gold" style="width:100%" onclick="recordCash('${day}')">تسجيل المطابقة</button>
+          <button class="btn gold" style="width:100%" onclick="recordCash(this.dataset.a)" data-a="${esc(day)}">تسجيل المطابقة</button>
           ${lastCheck ? `<div class="rrow" style="margin-top:8px"><span>آخر مطابقة<small>${esc(lastCheck.by)} · ${hhmm(lastCheck.at)}</small></span>
             <b style="color:${Math.abs(lastCheck.diff) < 0.01 ? 'var(--ok)' : '#ffb4ae'}">${Math.abs(lastCheck.diff) < 0.01 ? 'مطابق ✓' : 'فرق ' + money(Math.abs(lastCheck.diff))}</b></div>`
             : `<div class="hint" style="margin-top:8px">لسه مفيش مطابقة النهارده.</div>`}
@@ -5033,7 +5083,7 @@ function renderReports(){
           <div class="field" style="margin:10px 0 6px"><label>الكاش اللي العامل عدّه</label>
             <input id="cashCounted" type="number" min="0" step="1" placeholder="0" value="${lastCheck ? lastCheck.counted : ''}"></div>
           <div class="gerr" id="cashErr"></div>
-          <button class="btn gold" style="width:100%" onclick="recordCash('${day}')">تسجيل المطابقة</button>
+          <button class="btn gold" style="width:100%" onclick="recordCash(this.dataset.a)" data-a="${esc(day)}">تسجيل المطابقة</button>
           ${lastCheck ? `<div class="sep"></div>
             <div class="rrow">
               <span>آخر مطابقة<small>${esc(lastCheck.by)} · ${new Date(lastCheck.at).toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'})}</small></span>
@@ -5067,7 +5117,7 @@ function renderReports(){
           </div>
           ${extOrders.length ? extOrders.map(o=>`
             <div class="rrow">
-              <span><span class="tag ${o.type}">${typeName(o)}</span> #${esc(o.code)} — ${esc((o.customer&&o.customer.name)||'من غير اسم')}
+              <span><span class="tag ${esc(o.type)}">${typeName(o)}</span> #${esc(o.code)} — ${esc((o.customer&&o.customer.name)||'من غير اسم')}
                 <small>${esc((o.customer&&o.customer.phone)||'')}${o.customer&&o.customer.address?' · '+esc(o.customer.address):''} · ${o.status==='paid'?'مدفوعة':'مفتوحة'}</small></span>
               <b>${money(orderMoney(o))}</b>
             </div>`).join('') : `<div class="empty">مفيش طلبات خارجية في اليوم ده</div>`}
@@ -5286,6 +5336,7 @@ async function custAuth(){
   const aMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js');
   const fMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js');
   const app = appMod.initializeApp(CFG.firebase, 'qr-menu');
+  await initAppCheck(app);
   cmMods = { auth: aMod.getAuth(app), db: fMod.getFirestore(app), fs: fMod, aMod: aMod };
   return cmMods;
 }
@@ -5354,13 +5405,13 @@ function renderCust(){
     return `<div class="cust-item">
       <div class="ci-t"><b>${esc(m.name)}</b><small>${esc(m.desc || '')}</small></div>
       <span class="pr">${money(m.price)}</span>
-      ${line ? `<div class="cust-qty"><button onclick="custQty('${m.id}',-1)">−</button><b>${line.qty}</b><button onclick="custQty('${m.id}',1)">+</button></div>`
-             : `<button class="cust-add" onclick="custQty('${m.id}',1)">+</button>`}
+      ${line ? `<div class="cust-qty"><button onclick="custQty(this.dataset.a,-1)" data-a="${esc(m.id)}">−</button><b>${esc(line.qty)}</b><button onclick="custQty(this.dataset.a,1)" data-a="${esc(m.id)}">+</button></div>`
+             : `<button class="cust-add" onclick="custQty(this.dataset.a,1)" data-a="${esc(m.id)}">+</button>`}
     </div>`;
   }).join('');
 
   el.innerHTML = head + `<div class="cust-wrap">
-    <div class="cats">${cats.map(c=>`<button class="${CM.cat===c.id?'on':''}" onclick="CM.cat='${c.id}';renderCust()">${esc(c.name)}</button>`).join('')}</div>
+    <div class="cats">${cats.map(c=>`<button class="${CM.cat===c.id?'on':''}" onclick="CM.cat=this.dataset.a;renderCust()" data-a="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
     ${rows || '<div class="cust-empty">مفيش أصناف</div>'}
   </div>
   ${CM.cart.length ? `<div class="cust-bar"><div class="in">
@@ -5388,14 +5439,15 @@ async function sendCustOrder(){
   if(!CM.cart.length){ CM.step = 'menu'; renderCust(); return; }
   CM.err = ''; CM.busy = true; renderCust();
   const id = 'qr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  /* الطلب بيطلع من غير أي فلوس: لا سعر ولا إجمالي ولا رقم فاتورة.
+     السعر بيتحسب من منيو المطعم نفسه وقت ما الطلب يوصل، فالزائر مش قادر يلعب في الفاتورة. */
   const order = {
-    id, code: '', tableId: CM.table || null,
+    tableId: CM.table || null,
     type: CM.table ? 'dine' : 'takeaway', status: 'new',
     createdAt: Date.now(), sentAt: Date.now(),
-    items: CM.cart.map(i => ({name: i.name, price: i.price, qty: i.qty, notes: ''})),
+    items: CM.cart.map(i => ({id: i.id, qty: i.qty})),
     note, customer: {name, phone, address: ''},
-    deliveryFee: 0, source: 'qr', rid: CM.rid,
-    staffId: null, staffName: 'العميل (QR)'
+    source: 'qr', rid: CM.rid
   };
   try{
     const m = await custAuth();
@@ -5545,7 +5597,7 @@ async function connectCloud(){
       const localOrders = db.orders;
       const list = [], shifts = [], map = {};
       snap.forEach(d => {
-        const o = Object.assign({id:d.id}, d.data());
+        const o = Object.assign({}, d.data(), {id:d.id});
         map[d.id] = stable(o);
         if(o.kind === 'shift'){ shifts.push(o); } else { list.push(o); }
       });
@@ -5570,6 +5622,7 @@ async function connectCloud(){
       if(fresh.length){
         fresh.forEach(o => {
           o.code = nextOrderCode();
+          priceQrOrder(o);
           cloud.lastOrders[o.id] = stable(o);
           fsMod.setDoc(fsMod.doc(F, 'restaurants', code, 'orders', o.id), o).catch(()=>{});
         });
