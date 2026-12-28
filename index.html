@@ -3722,7 +3722,7 @@ async function bootAuth(){
 
 async function onUser(user){
   currentUser = user || null;
-  if(!user){ session = null; member = null; cloud.code = null; if(window.FURSAN_SUB) FURSAN_SUB.hide(); renderGate(); showGate(); return; }
+  if(!user){ session = null; member = null; cloud.code = null; if(window.FURSAN_SUB){ FURSAN_SUB.hide(); FURSAN_SUB.hideBanner(); } renderGate(); showGate(); return; }
   let snap = null;
   try{ snap = await FS.getDoc(FS.doc(DB, 'members', user.uid)); }catch(e){ console.warn('member read', e); }
   if(!snap || !snap.exists()){
@@ -3750,11 +3750,23 @@ async function onUser(user){
   connectCloud();
 }
 
-/* الاشتراك: لو خلص أو متوقف بنقفل النظام وبنطلع شاشة التجديد */
+/* الاشتراك: شريط تنبيه في يوم السماح، وقفل كامل بعد كده */
+var __subWatch = false;
 async function subGate(){
   if(!window.FURSAN_SUB) return true;
-  const r = await FURSAN_SUB.check({fs: FS, db: DB, rid: member.rid, fallbackName: member.name});
-  if(r.ok){ FURSAN_SUB.hide(); return true; }
+  const r = await FURSAN_SUB.check({fs: FS, db: DB, rid: member.rid, uid: (currentUser && currentUser.uid) || '', fallbackName: member.name});
+  if(r.ok){
+    FURSAN_SUB.hide();
+    if(r.banner) FURSAN_SUB.banner({sub: r.sub}); else FURSAN_SUB.hideBanner();
+    if(!__subWatch){
+      __subWatch = true;
+      document.addEventListener('visibilitychange', function(){
+        if(!document.hidden && session && window.FURSAN_SUB){ subGate().catch(function(){}); }
+      });
+    }
+    return true;
+  }
+  FURSAN_SUB.hideBanner();
   FURSAN_SUB.lock({
     name: r.name || member.rid,
     code: member.rid,
@@ -3850,7 +3862,7 @@ async function doJoinSignup(){
 
 async function logout(){
   closeModal();
-  if(window.FURSAN_SUB) FURSAN_SUB.hide();
+  if(window.FURSAN_SUB){ FURSAN_SUB.hide(); FURSAN_SUB.hideBanner(); }
   try{ if(auth) await authMod.signOut(auth); }catch(e){}
   session = null; member = null; applySession();
   toast('تم تسجيل الخروج');

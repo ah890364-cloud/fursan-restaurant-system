@@ -27,6 +27,13 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sub']);
     }
 
+    // كود التفعيل: لازم يكون موجود ومستخدمش، والعميل بيحطه في sub.code
+    function codeOk(rid) {
+      return request.resource.data.sub.code is string
+        && exists(/databases/$(database)/documents/codes/$(request.resource.data.sub.code))
+        && get(/databases/$(database)/documents/codes/$(request.resource.data.sub.code)).data.used == false;
+    }
+
     // بيانات المطعم: قراءة وكتابة لأعضائه بس، والاشتراك بيتغير من لوحة المالك بس
     match /restaurants/{rid} {
       allow read: if isMemberOf(rid) || isAdmin();
@@ -35,6 +42,7 @@ service cloud.firestore {
         && request.resource.data.code == rid
         && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings']);
       allow update: if (isAdmin() && subOnly())
+        || (isOwnerOf(rid) && subOnly() && codeOk(rid))
         || (isOwnerOf(rid) && subUntouched())
         || (signedIn()
             && !('ownerUid' in resource.data)
@@ -100,6 +108,17 @@ service cloud.firestore {
         && request.resource.data.usedBy == request.auth.uid
         && resource.data.email == request.auth.token.email;
       allow delete: if signedIn() && isOwnerOf(request.resource.data.rid);
+    }
+
+    // أكواد التفعيل: المالك بيولّدها، والعميل بيستخدمها مرة واحدة
+    match /codes/{code} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedByUid', 'usedAt'])
+            && request.resource.data.used == true
+            && resource.data.used == false);
     }
 
     match /{document=**} {
