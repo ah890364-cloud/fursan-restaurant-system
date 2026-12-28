@@ -4647,6 +4647,28 @@ function renderTeam(){
     </div>`;
   }).join('') : `<div class="empty">مفيش حركة على العمال في اليوم ده.</div>`;
 
+  /* طلبات QR المدفوعة: مستبعدة من الشيفتات ومن «بره الشيفت»، وليها سطر لوحدها
+     بطرق الدفع عشان مجموع اليوم والدرج يطابق */
+  const qrRow = (() => {
+    const paid = T.orders.filter(o => o.source === 'qr' && o.status === 'paid');
+    if (!paid.length) return '';
+    const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
+    const byM = m => paid.reduce((a,o) => a + orderPayments(o).filter(p => p.method === m).reduce((x,p) => x + (Number(p.amount)||0), 0), 0);
+    return `<div class="teamrow">
+      <div class="who2">
+        <b>QR <span class="tag">طلبات العملاء من اللينك</span></b>
+        <small>${paid.length} طلب QR مدفوع · مش محسوب على شيفت حد</small>
+        <div class="mini">
+          <span>مبيعات <b>${money(sales)}</b></span>
+          <span>كاش <b>${money(byM('cash'))}</b></span>
+          <span>فيزا <b>${money(byM('card'))}</b></span>
+          <span>محفظة <b>${money(byM('wallet'))}</b></span>
+          <span>تحويل <b>${money(byM('transfer'))}</b></span>
+        </div>
+      </div>
+    </div>`;
+  })();
+
   const events = [];
   T.orders.forEach(o => {
     (o.discountLog || []).forEach(e => events.push({at:e.at, ic:'−', t:(e.act === 'clear' ? 'اتشال خصم' : 'خصم') + ' على #' + o.code,
@@ -4667,12 +4689,7 @@ function renderTeam(){
   const shiftRows = T.shifts.length ? T.shifts.map(s => {
     const end = s.endedAt || Date.now();
     const inWin = o => { const t = o.paidAt || o.createdAt || 0; return t >= s.startedAt && t <= end; };
-    /* كارت الشيفت لازم يطابق كارت الفريق: لو العامل عنده شيفت واحد بس في اليوم،
-       بنحسب على أوردراته كلها في اليوم (والوقت بيتعرض تحت كت-info).
-       لو عنده أكتر من شيفت، كل شيفت بياخد أوردراته في وقته بس ومجموعهم = اليوم. */
-    const myShiftsToday = T.shifts.filter(x => x.staffId === s.staffId);
-    const dayWide = myShiftsToday.length <= 1;
-    const os = T.orders.filter(o => o.source !== 'qr' && (!s.staffId || o.staffId === s.staffId) && (dayWide || inWin(o)));
+    const os = T.orders.filter(o => o.source !== 'qr' && (!s.staffId || o.staffId === s.staffId) && inWin(o));
     const paid = os.filter(o => o.status === 'paid');
     const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
     const byM = m => paid.reduce((a,o) => a + orderPayments(o).filter(p=>p.method===m).reduce((x,p)=>x+(Number(p.amount)||0),0), 0);
@@ -4697,6 +4714,37 @@ function renderTeam(){
       ${(!s.endedAt && isOwner()) ? `<button class="btn ghost sm" onclick="closeShiftById('${s.id}')">اقفل</button>` : ''}
     </div>`;
   }).join('') : `<div class="empty">مفيش شيفتات مسجلة في اليوم ده — كل عامل يضغط «بدء الشيفت» أول ما يبدأ.</div>`;
+
+  /* أي أوردر بره كل الشيفتات المسجلة في اليوم بيبان في سطر لوحده «بره الشيفت» */
+  const outsideShiftRow = (() => {
+    const inAnyShift = o => {
+      const t = o.paidAt || o.createdAt || 0;
+      return T.shifts.some(s => (!s.staffId || o.staffId === s.staffId) && t >= s.startedAt && t <= (s.endedAt || Date.now()));
+    };
+    const os = T.orders.filter(o => o.source !== 'qr' && !inAnyShift(o));
+    if (!os.length) return '';
+    const paid = os.filter(o => o.status === 'paid');
+    const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
+    const byM = m => paid.reduce((a,o) => a + orderPayments(o).filter(p => p.method === m).reduce((x,p) => x + (Number(p.amount)||0), 0), 0);
+    const disc = os.reduce((a,o) => a + Math.max(0, Number(o.discount && o.discount.amount) || 0), 0);
+    const canc = os.filter(o => o.status === 'canceled');
+    const cancAmt = canc.reduce((a,o) => a + orderMoney(o), 0);
+    return `<div class="teamrow">
+      <div class="who2">
+        <b>بره الشيفت <span class="tag">مفيش شيفت مفتوح وقتها</span></b>
+        <small>${os.length} أوردر اتعملوا بره أي شيفت في اليوم ده · ${paid.length} فاتورة مدفوعة</small>
+        <div class="mini">
+          <span>مبيعات <b>${money(sales)}</b></span>
+          <span>كاش <b>${money(byM('cash'))}</b></span>
+          <span>فيزا <b>${money(byM('card'))}</b></span>
+          <span>محفظة <b>${money(byM('wallet'))}</b></span>
+          <span>تحويل <b>${money(byM('transfer'))}</b></span>
+          <span>خصومات <b>${money(disc)}</b></span>
+          <span>إلغاءات <b>${canc.length} · ${money(cancAmt)}</b></span>
+        </div>
+      </div>
+    </div>`;
+  })();
 
   $('#teamWrap').innerHTML = `
     ${shiftCard}
@@ -4732,7 +4780,7 @@ function renderTeam(){
       </div>
       <div class="card">
         <h3>الشيفتات <span>${T.shifts.length}</span></h3>
-        <div class="rbody">${shiftRows}</div>
+        <div class="rbody">${shiftRows}${outsideShiftRow}${qrRow}</div>
       </div>
       <div class="card loss" style="grid-column:1/-1">
         <h3>كشف الضياع <span>${events.length ? events.length + ' حركة' : ''}</span></h3>
