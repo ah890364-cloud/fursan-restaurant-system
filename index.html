@@ -4064,10 +4064,56 @@ function openWho(){
       ${isOwner() ? `<button class="btn gold" onclick="openStaff()">العمال والدعوات</button>
       <button class="btn ghost" onclick="openSettings()">إعدادات المطعم</button>` : ''}
       ${canView('team') ? `<button class="btn ghost" onclick="closeModal();go('team')">الفريق وكشف الضياع</button>` : ''}
+      ${pinEligible() ? `<button class="btn ghost" onclick="openSetPin()">حدد كود سري</button>` : ''}
       <button class="btn ghost" onclick="logout()">تسجيل الخروج</button>
       <button class="btn ghost" onclick="closeModal()">إغلاق</button>
     </div>`;
   showModal();
+}
+
+/* ---------- الكود السري (للحسابات اللي بتدخل بالرقم) ---------- */
+function pinEligible(){
+  return !!(currentUser && member && member.phone
+    && String(currentUser.email || '').indexOf('@phone.fursan.app') > -1);
+}
+function openSetPin(){
+  if(!pinEligible()){ toast('الكود السري للحسابات اللي بتدخل برقم الموبايل'); return; }
+  $('#modalBox').innerHTML = `<h3>كود سري من ٦ أرقام</h3>
+    <p class="syncnote">هتفتح بيه النظام من أي موبايل تاني: رقمك + الكود ده. خليه حاجة تفتكرها.</p>
+    <div class="field"><label>الكود السري</label><input id="spIn" inputmode="numeric" maxlength="6" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="000000"></div>
+    <div class="field"><label>تأكيد الكود</label><input id="spIn2" inputmode="numeric" maxlength="6" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="000000"></div>
+    <div class="gerr" id="spErr"></div>
+    <div class="modal-acts"><button class="btn gold" onclick="saveSetPin()">حفظ الكود</button>
+    <button class="btn ghost" onclick="openWho()">رجوع</button></div>`;
+  showModal();
+  setTimeout(function(){ var i = $('#spIn'); if(i) i.focus(); }, 120);
+}
+async function saveSetPin(){
+  var a = ($('#spIn') && $('#spIn').value || '').replace(/\D/g, '');
+  var b = ($('#spIn2') && $('#spIn2').value || '').replace(/\D/g, '');
+  var err = $('#spErr');
+  if(a.length !== 6){ if(err) err.textContent = 'اكتب ٦ أرقام'; return; }
+  if(a !== b){ if(err) err.textContent = 'الكودين مش زي بعض'; return; }
+  try{
+    await authMod.updatePassword(auth.currentUser, a);
+  }catch(e){
+    if(String((e && e.code) || '').indexOf('requires-recent-login') < 0){
+      if(err) err.textContent = 'مش تم: ' + ((e && e.code) || '');
+      return;
+    }
+    var digits = phoneDigits(member.phone || '');
+    var cur = null;
+    try{ cur = localStorage.getItem('fursan_pass_' + digits); }catch(x){}
+    if(!cur){ if(err) err.textContent = 'سجّل خروج وادخل تاني، وبعدها حدد الكود'; return; }
+    try{
+      var cred = authMod.EmailAuthProvider.credential(currentUser.email, cur);
+      await authMod.reauthenticateWithCredential(currentUser, cred);
+      await authMod.updatePassword(currentUser, a);
+    }catch(e2){ if(err) err.textContent = 'مش تم: ' + ((e2 && e2.code) || ''); return; }
+  }
+  try{ localStorage.setItem(pinKey(), '1'); }catch(e){}
+  closeModal();
+  toast('تمام — هتقدر تدخل من أي موبايل برقمك والكود ده');
 }
 
 /* ---------- العمال ---------- */
