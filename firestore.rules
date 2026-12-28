@@ -55,13 +55,42 @@ service cloud.firestore {
         && s.get('end', 0) <= cap;
     }
 
-    // الحساب شغال؟ مفيش تاريخ انتهاء = تجربة (مسموح). فيه تاريخ عدّى = مقفول.
+    // التجربة: أي حساب جديد لازم يبدأ بفترة تجربة محددة (٧ أيام) من وقت الإنشاء.
+    // العميل مش قادر يكتب تاريخ انتهاء بعيد — السيرفر بيرفض أي حاجة فوق ٨ أيام.
+    function trialSubOk() {
+      let s = request.resource.data.get('sub', {});
+      return s is map
+        && s.get('trial', false) == true
+        && s.get('plan', '') == 'trial'
+        && s.get('status', '') == 'active'
+        && s.get('end', 0) is int
+        && s.get('start', 0) is int
+        && s.get('end', 0) > request.time.toMillis()
+        && s.get('end', 0) <= request.time.toMillis() + 8 * 86400000
+        && s.get('end', 0) - s.get('start', 0) <= 8 * 86400000
+        && s.keys().hasOnly(['plan', 'planLabel', 'status', 'start', 'end', 'lastPay', 'lastPlan', 'amount', 'payCount', 'trial', 'by', 'code']);
+    }
+
+    // سقف التجربة: عدد الطلبات/المواعيد. العميل بيزوّد العدّاد مع كل واحدة،
+    // والسيرفر بيقفل على ٢٥ حتى لو العميل حاول يلف حولها.
+    function trialCapOk(rid) {
+      let d = get(tenantDoc(rid)).data;
+      let s = d.get('sub', {});
+      if (s.get('trial', false) != true) return true;
+      let u = d.get('usage', {});
+      return u.get('orders', 0) is int && u.get('orders', 0) < 25;
+    }
+
+    // الحساب شغال؟ لازم اشتراك أو تجربة بتاريخ انتهاء لسه ما عدّاش (ويوم سماحية).
+    // من غير تاريخ = مقفول، مش مسموح.
     // السماحية يوم كامل بعد تاريخ الانتهاء عشان تبقى زي شاشة القفل في البرنامج.
     function tenantDoc(rid) { return /databases/$(database)/documents/restaurants/$(rid); }
     function tenantActive(rid) {
       let s = get(tenantDoc(rid)).data.get('sub', {});
       let e = s.get('end', 0);
-      return !(e is int) || e == 0 || e + 86400000 > request.time.toMillis();
+      return e is int && e > 0
+        && e + 86400000 > request.time.toMillis()
+        && s.get('status', 'active') != 'stopped';
     }
 
     // بيانات المطعم: قراءة وكتابة لأعضائه بس، والاشتراك بيتغير من لوحة المالك بس أو بكود
@@ -70,7 +99,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.code == rid
-        && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings']);
+        && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings', 'sub'])
+        && trialSubOk();
       allow update: if (isAdmin() && subOnly())
         || (isOwnerOf(rid) && subOnly() && subGrantedOk(rid))
         || (isOwnerOf(rid) && tenantActive(rid) && subUntouched())
@@ -83,7 +113,7 @@ service cloud.firestore {
       // الطلبات: الأعضاء بس + طلبات المنيو بالـ QR من الزوار (إنشاء بس)
       match /orders/{oid} {
         allow read: if isAdmin() || (isMemberOf(rid) && tenantActive(rid));
-        allow create: if tenantActive(rid) && (isMemberOf(rid)
+        allow create: if tenantActive(rid) && trialCapOk(rid) && (isMemberOf(rid)
           || (signedIn()
               && request.auth.token.firebase.sign_in_provider == 'anonymous'
               && request.resource.data.source == 'qr'
@@ -151,6 +181,18 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedByUid', 'usedAt'])
             && request.resource.data.used == true
             && resource.data.used == false);
+    }
+
+    // فهرس الرقم → إيميل الدخول: عشان «دخول بالرقم» يشتغل حتى لو الحساب بإيميل حقيقي.
+    // القراءة بالمعرفة بس (get) — مفيش سرد، فمحدش يقدر يسحب قايمة أرقام.
+    match /phoneIndex/{digits} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.e is string
+        && request.resource.data.e.size() > 3;
+      allow delete: if false;
     }
 
     match /{document=**} {

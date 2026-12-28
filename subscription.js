@@ -22,7 +22,7 @@
       { label: 'فودافون كاش / إنستاباي', number: '01228795861', wa: '20101228795861' },
       { label: 'فودافون كاش / إنستاباي', number: '01021332453', wa: '201021332453' }
     ],
-    trialDays: 5,
+    trialDays: 7,
     plans: [
       { id: 'm1', label: 'شهر', months: 1, price: 500 },
       { id: 'm3', label: '٣ شهور', months: 3, price: 1350 },
@@ -152,7 +152,7 @@
     state.rid = o.rid || '';
     state.uid = o.uid || '';
     return new Promise(function (resolve) {
-      var out = { ok: true, status: 'none', sub: null, name: o.fallbackName || '', bar: null, lockAt: 0 };
+      var out = { ok: true, status: 'none', sub: null, name: o.fallbackName || '', bar: null, lockAt: 0, usage: null, trial: false };
       if (!o.fs || !o.db || !o.rid) { resolve(out); return; }
       Promise.resolve()
         .then(function () { return o.fs.getDoc(o.fs.doc(o.db, 'restaurants', o.rid)); })
@@ -160,6 +160,8 @@
           if (snap && snap.exists && snap.exists()) {
             var d = snap.data() || {};
             out.sub = d.sub || null;
+            out.usage = d.usage || null;
+            out.trial = !!(d.sub && d.sub.trial);
             if (d.settings && d.settings.name) out.name = d.settings.name;
           }
         })
@@ -362,10 +364,13 @@
     if (!w) return;
     if (state.mode === 'worker') { renderWorker(w); return; }
     var stopped = state.status === 'stopped';
-    var title = stopped ? 'الاشتراك موقوف' : 'اشتراكك خلص';
-    var lead = stopped
-      ? 'جدّد الباقة أو فعّل كود عشان ترجع تستخدم «' + (state.name || 'النشاط') + '».'
-      : 'آخر يوم في اشتراك «' + (state.name || 'النشاط') + '» كان ' + fmtDate(state.sub && state.sub.end) + '.';
+    var trialEnd = state.reason === 'trial-end';
+    var title = trialEnd ? 'التجربة خلصت' : (stopped ? 'الاشتراك موقوف' : 'اشتراكك خلص');
+    var lead = trialEnd
+      ? 'الـ' + (CFG.trialDays || 7) + ' أيام التجربة خلصت. عايز تكمّل «' + (state.name || 'النشاط') + '»؟ فعّل بكود أو حوّل، ونرجعك على طول.'
+      : (stopped
+        ? 'جدّد الباقة أو فعّل كود عشان ترجع تستخدم «' + (state.name || 'النشاط') + '».'
+        : 'آخر يوم في اشتراك «' + (state.name || 'النشاط') + '» كان ' + fmtDate(state.sub && state.sub.end) + '.');
     var plan = planById(state.planId);
     var plansHtml = CFG.plans.map(function (p) {
       return '<button class="fsl-plan' + (p.id === plan.id ? ' on' : '') + '" data-plan="' + esc(p.id) + '">' +
@@ -468,6 +473,7 @@
     state.code = o.code || '';
     state.closable = !!o.closable;
     state.mode = o.mode || 'owner';
+    state.reason = o.reason || '';
     state.kindLabel = o.kindLabel || 'المطعم';
     state.onRetry = o.onRetry || null;
     state.onLogout = o.onLogout || null;
