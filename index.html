@@ -618,6 +618,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
 </div>
 <div class="toast" id="toast"></div>
 <script src="cloud-config.js"></script>
+<script src="subscription.js"></script>
 <script>/* QR encoder - qrcode-generator (c) Kazuhiko Arase, MIT */
 //---------------------------------------------------------------------
 //
@@ -3721,7 +3722,7 @@ async function bootAuth(){
 
 async function onUser(user){
   currentUser = user || null;
-  if(!user){ session = null; member = null; cloud.code = null; renderGate(); showGate(); return; }
+  if(!user){ session = null; member = null; cloud.code = null; if(window.FURSAN_SUB) FURSAN_SUB.hide(); renderGate(); showGate(); return; }
   let snap = null;
   try{ snap = await FS.getDoc(FS.doc(DB, 'members', user.uid)); }catch(e){ console.warn('member read', e); }
   if(!snap || !snap.exists()){
@@ -3732,6 +3733,7 @@ async function onUser(user){
   }
   member = snap.data();
   session = {id: user.uid, name: member.name || user.email, role: member.role || 'waiter', email: user.email};
+  if(!(await subGate())) return;
   let lastRid = null;
   try{ lastRid = localStorage.getItem('fursan_rid'); }catch(e){}
   if(lastRid !== member.rid){
@@ -3746,6 +3748,22 @@ async function onUser(user){
   if(!state.view || !canView(state.view)) state.view = (ROLE_VIEWS[session.role] || ['tables'])[0];
   go(state.view);
   connectCloud();
+}
+
+/* الاشتراك: لو خلص أو متوقف بنقفل النظام وبنطلع شاشة التجديد */
+async function subGate(){
+  if(!window.FURSAN_SUB) return true;
+  const r = await FURSAN_SUB.check({fs: FS, db: DB, rid: member.rid, fallbackName: member.name});
+  if(r.ok){ FURSAN_SUB.hide(); return true; }
+  FURSAN_SUB.lock({
+    name: r.name || member.rid,
+    code: member.rid,
+    sub: r.sub,
+    status: r.status,
+    onRetry: () => onUser(auth.currentUser),
+    onLogout: () => logout()
+  });
+  return false;
 }
 
 async function doLogin(){
@@ -3783,7 +3801,7 @@ async function doSignup(){
       const settings = Object.assign({}, seed.settings, {name: rest, phone: '', service: 12, counter: 1001, vat: 14, trn: '', mapsUrl: ''});
       await FS.setDoc(FS.doc(DB, 'restaurants', rid), {
         code: rid, ownerUid: uid, cats: seed.cats, menu: seed.menu, tables: seed.tables,
-        settings, updatedAt: Date.now()
+        settings, sub: (window.FURSAN_SUB ? FURSAN_SUB.trialSub() : null), updatedAt: Date.now()
       });
     }
     await FS.setDoc(FS.doc(DB, 'members', uid), {uid, rid, role: 'owner', name, email, at: Date.now()});
@@ -3832,6 +3850,7 @@ async function doJoinSignup(){
 
 async function logout(){
   closeModal();
+  if(window.FURSAN_SUB) FURSAN_SUB.hide();
   try{ if(auth) await authMod.signOut(auth); }catch(e){}
   session = null; member = null; applySession();
   toast('تم تسجيل الخروج');
@@ -4967,7 +4986,7 @@ function cloudPush(){
   const mk = metaKey();
   if(mk !== cloud.lastMeta){
     cloud.lastMeta = mk;
-    M.setDoc(M.doc(F,'restaurants',code), Object.assign(metaCore(), {updatedAt: Date.now()})).catch(e=>console.warn('push meta', e));
+    M.setDoc(M.doc(F,'restaurants',code), Object.assign(metaCore(), {updatedAt: Date.now()}), { merge: true }).catch(e=>console.warn('push meta', e));
   }
   const pub = {
     name: db.settings.name || '', cats: db.cats,

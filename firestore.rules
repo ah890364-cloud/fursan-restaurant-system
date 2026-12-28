@@ -13,14 +13,29 @@ service cloud.firestore {
       return isMemberOf(rid) && get(myDoc()).data.role == 'owner';
     }
 
-    // بيانات المطعم: قراءة وكتابة لأعضائه بس
+    // مالك الأنظمة (الفرسان): إيميله مؤكد. هو الوحيد اللي بيشوف كل الحسابات
+    // وبيغيّر الاشتراك (sub) بس — مش بيانات المطاعم نفسها.
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'ah890364@gmail.com';
+    }
+    function subOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sub']);
+    }
+    function subUntouched() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sub']);
+    }
+
+    // بيانات المطعم: قراءة وكتابة لأعضائه بس، والاشتراك بيتغير من لوحة المالك بس
     match /restaurants/{rid} {
-      allow read: if isMemberOf(rid);
+      allow read: if isMemberOf(rid) || isAdmin();
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.code == rid
         && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings']);
-      allow update: if isOwnerOf(rid)
+      allow update: if (isAdmin() && subOnly())
+        || (isOwnerOf(rid) && subUntouched())
         || (signedIn()
             && !('ownerUid' in resource.data)
             && request.resource.data.ownerUid == request.auth.uid
@@ -70,7 +85,7 @@ service cloud.firestore {
       allow delete: if signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid));
     }
 
-    // دعوات العمال: التوكن هو السر، والإيميل هو القفل
+    // دعوات الفريق: التوكن هو السر، والإيميل هو القفل
     match /invites/{token} {
       allow get: if true;
       allow list: if false;
@@ -84,7 +99,7 @@ service cloud.firestore {
         && request.resource.data.used == true
         && request.resource.data.usedBy == request.auth.uid
         && resource.data.email == request.auth.token.email;
-      allow delete: if signedIn() && isOwnerOf(resource.data.rid);
+      allow delete: if signedIn() && isOwnerOf(request.resource.data.rid);
     }
 
     match /{document=**} {
