@@ -4,12 +4,13 @@
      اي مطعم بياخد اخر نسخة من النظام اول ما يفتح.
    - الايقونات والملفات الثابتة: كاش مع تحديث في الخلفية. */
 
-var CACHE = 'fursan-static-v6';
+var CACHE = 'fursan-static-v7';
 var STATIC = [
   'icon-192.png',
   'icon-512.png',
   'icon-maskable-512.png',
   'apple-touch-icon.png',
+  'crest-header.webp',
   'manifest.webmanifest'
 ];
 
