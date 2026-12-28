@@ -85,6 +85,15 @@ header.top{position:sticky;top:0;z-index:40;background-color:#08080d;
 }
 .badge{margin-inline-start:auto;font-size:11px;padding:5px 10px;border-radius:999px;border:1px solid var(--line2);
   color:var(--gold2);background:rgba(217,178,95,.08);white-space:nowrap;flex:0 0 auto}
+.pinbar{position:fixed;inset-inline:10px;bottom:10px;z-index:9000;display:flex;align-items:center;gap:8px;
+  flex-wrap:wrap;padding:11px 13px;border-radius:14px;border:1px solid rgba(217,178,95,.45);
+  background:linear-gradient(180deg,#1b1608,#0d0c07);color:#f4e8ca;font-size:12.5px;line-height:1.55;
+  box-shadow:0 12px 30px rgba(0,0,0,.55);direction:rtl}
+.pinbar span{flex:1 1 100%;font-weight:700}
+.pinbar button{font:inherit;font-size:12px;font-weight:800;padding:8px 12px;border-radius:9px;cursor:pointer;
+  border:1px solid rgba(217,178,95,.45);background:transparent;color:#f6dfa0}
+.pinbar button#pinYes{background:linear-gradient(180deg,#f6dfa0,#d9b25f);color:#151009;border:0}
+body.has-pinbar{padding-bottom:74px}
 .badge.sync{cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.18s}
 .badge.sync:hover{background:rgba(217,178,95,.16)}
 .badge.sync.on{color:#bdf3d7;border-color:rgba(62,201,138,.5);background:rgba(62,201,138,.12)}
@@ -3267,7 +3276,16 @@ function renderCart(){
     <div class="field" style="margin-bottom:10px"><label>ملاحظة على الأوردر (اختياري)</label><input id="orderNote" value="${esc(c.note||'')}" oninput="state.cart.note=this.value" placeholder="مثال: الطلب سريع"></div>
     <button class="btn gold" style="width:100%" onclick="sendToKitchen()">إرسال للمطبخ</button>`;
 }
+function trialGuard(){
+  if(trialBlocked()){
+    toast('تجربتك خلصت (' + (trialUsage().cap) + ' أوردر). كلّمنا عشان تكمّل.');
+    if(window.FURSAN_SUB) subGate().catch(function(){});
+    return true;
+  }
+  return false;
+}
 function sendToKitchen(){
+  if(trialGuard()) return;
   const c = state.cart;
   if(!c.items.length){ toast('ضيف أصناف الأول'); return; }
   if(!c.tableId){ toast('اختار ترابيزة'); return; }
@@ -3382,6 +3400,7 @@ function renderExt(){
 }
 
 function sendExt(){
+  if(trialGuard()) return;
   const c = state.ext;
   if(!c.items.length){ toast('ضيف أصناف الأول'); return; }
   const name = (($('#exName')?.value || c.customer.name || '')).trim();
@@ -3667,6 +3686,7 @@ function renderGate(){
       <div class="field"><label>اسم المطعم</label><input id="gRest" placeholder="مثال: مطعم الفرسان" autocomplete="organization"></div>
       <div class="field"><label>اسمك</label><input id="gName" placeholder="اسم صاحب المطعم" autocomplete="name"></div>
       <div class="field"><label>الإيميل</label><input id="gEmail" type="email" inputmode="email" dir="ltr" style="text-align:start" autocomplete="email"></div>
+      <div class="field"><label>رقم الموبايل</label><input id="gPhone" inputmode="tel" dir="ltr" style="text-align:start" placeholder="01xxxxxxxxx"></div>
       <div class="field"><label>الباسورد (٦ حروف على الأقل)</label><input id="gPass" type="password" autocomplete="new-password"></div>
       <div class="field"><label>عندك كود مطعم قديم؟ (اختياري)</label><input id="gRestCode" placeholder="FRS-XXXX" dir="ltr" style="text-align:start;text-transform:uppercase"></div>
       <div class="gerr" id="gErr"></div>
@@ -3676,12 +3696,13 @@ function renderGate(){
   } else {
     box.innerHTML = `<h3>تسجيل الدخول</h3>
       <p>ادخل بإيميلك وباسوردك. كل مطعم على حسابه، وكل عامل بيدخل بحسابه ودوره.</p>
-      <div class="field"><label>الإيميل</label><input id="gEmail" type="email" inputmode="email" dir="ltr" style="text-align:start" autocomplete="email"></div>
-      <div class="field"><label>الباسورد</label><input id="gPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
+      <div class="field"><label>الإيميل أو رقم الموبايل</label><input id="gEmail" inputmode="email" dir="ltr" style="text-align:start" autocomplete="username"></div>
+      <div class="field"><label>الباسورد أو الكود السري</label><input id="gPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
       <div class="gerr" id="gErr"></div>
       <button class="btn gold" style="width:100%" onclick="doLogin()">دخول</button>
       <div class="sep"></div>
-      <button class="btn ghost" style="width:100%" onclick="authMode='signup';renderGate()">مطعم جديد — اعمل حساب</button>
+      <button class="btn gold" style="width:100%" onclick="location.href='https://ah890364-cloud.github.io/fursan/'">جرّب ٧٠ أوردر مجانًا</button>
+      <button class="btn ghost" style="width:100%;margin-top:8px" onclick="authMode='signup';renderGate()">مطعم جديد — اعمل حساب</button>
       <div class="hint" style="margin-top:10px;text-align:center">معاك دعوة من مطعم؟ افتح لينك الدعوة اللي وصللك.</div>`;
   }
   box.dataset.mode = joinToken ? 'join' : authMode;
@@ -3748,6 +3769,77 @@ async function onUser(user){
   if(!state.view || !canView(state.view)) state.view = (ROLE_VIEWS[session.role] || ['tables'])[0];
   go(state.view);
   connectCloud();
+  setTimeout(showPinBanner, 900);
+}
+
+/* ---------- سقف التجربة ---------- */
+const TRIAL_ORDERS = 70;
+function trialUsage(){ return (cloud && cloud.usage) || null; }
+function trialBlocked(){
+  const u = trialUsage();
+  return !!(cloud && cloud.trial && u && u.cap && Number(u.orders) >= Number(u.cap));
+}
+function trialLeft(){
+  const u = trialUsage();
+  if(!u || !u.cap) return null;
+  return Math.max(0, Number(u.cap) - Number(u.orders || 0));
+}
+
+/* ---------- الكود السري (اختياري) ----------
+   الحساب اللي بيتعمل من صفحة «جرّب» بيفتح من غير باسورد، فبيقدر يشتغل على
+   الجهاز اللي اتفتح عليه بس. لو صاحبه حب يفتحه من أي موبايل، بيحدد كود ٦ أرقام
+   بيتربط بنفس الحساب (نفس الـuid) ويبقى الدخول بالرقم + الكود. */
+function pinKey(){ return 'fursan_pin_' + (member ? member.rid : ''); }
+function needsPin(){
+  return !!(currentUser && currentUser.isAnonymous && member && member.phone
+    && !localStorage.getItem(pinKey()));
+}
+function showPinBanner(){
+  if(!needsPin()) return;
+  let el = document.getElementById('pinBar');
+  if(el) return;
+  el = document.createElement('div');
+  el.id = 'pinBar';
+  el.className = 'pinbar';
+  el.innerHTML = '<span>حسابك شغال على الموبايل ده بس. تحب تفتحه من أي موبايل تاني؟</span>' +
+    '<button id="pinYes">حدد كود سري</button><button id="pinNo">بعدين</button>';
+  document.body.appendChild(el);
+  document.body.classList.add('has-pinbar');
+  document.getElementById('pinYes').addEventListener('click', openPinModal);
+  document.getElementById('pinNo').addEventListener('click', function(){
+    el.remove(); document.body.classList.remove('has-pinbar');
+  });
+}
+function openPinModal(){
+  $('#modalBox').innerHTML = `<h3>كود سري من ٦ أرقام</h3>
+    <p class="syncnote">هتفتح بيه النظام من أي موبايل تاني: رقمك + الكود. خليه حاجة تفتكرها.</p>
+    <div class="field"><label>الكود السري</label><input id="pinIn" inputmode="numeric" maxlength="6" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="000000"></div>
+    <div class="field"><label>تأكيد الكود</label><input id="pinIn2" inputmode="numeric" maxlength="6" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="000000"></div>
+    <div class="gerr" id="pinErr"></div>
+    <div class="modal-acts"><button class="btn gold" onclick="savePin()">حفظ الكود</button>
+    <button class="btn ghost" onclick="closeModal()">إغلاق</button></div>`;
+  showModal();
+  setTimeout(()=>{ const i = $('#pinIn'); if(i) i.focus(); }, 100);
+}
+async function savePin(){
+  const a = ($('#pinIn')?.value || '').replace(/\D/g, '');
+  const b = ($('#pinIn2')?.value || '').replace(/\D/g, '');
+  const err = $('#pinErr');
+  if(a.length !== 6){ if(err) err.textContent = 'اكتب ٦ أرقام'; return; }
+  if(a !== b){ if(err) err.textContent = 'الكودين مش زي بعض'; return; }
+  try{
+    const email = phoneAlias(member.phone);
+    const cred = authMod.EmailAuthProvider.credential(email, a);
+    await authMod.linkWithCredential(auth.currentUser, cred);
+    await FS.setDoc(FS.doc(DB, 'members', member.uid), {email, at: Date.now()}, {merge: true});
+    localStorage.setItem(pinKey(), '1');
+    const bar = document.getElementById('pinBar');
+    if(bar){ bar.remove(); document.body.classList.remove('has-pinbar'); }
+    closeModal();
+    toast('تمام — هتقدر تفتح النظام من أي موبايل برقمك والكود ده');
+  }catch(e){
+    if(err) err.textContent = 'مش تم: ' + ((e && e.code) || (e && e.message) || '');
+  }
 }
 
 /* الاشتراك: شريط تنبيه لصاحب الحساب، وقفل لما يخلص */
@@ -3756,6 +3848,15 @@ async function subGate(){
   if(!window.FURSAN_SUB) return true;
   const r = await FURSAN_SUB.check({fs: FS, db: DB, rid: member.rid, uid: (currentUser && currentUser.uid) || '', fallbackName: member.name});
   const isMgr = !!(session && (session.role === 'owner' || session.role === 'manager'));
+  if(r.ok && r.trial && r.usage && Number(r.usage.cap) > 0 && Number(r.usage.orders) >= Number(r.usage.cap)){
+    FURSAN_SUB.hideBanner();
+    FURSAN_SUB.lock({
+      name: r.name || member.rid, code: member.rid, sub: r.sub, status: 'locked',
+      mode: isMgr ? 'owner' : 'worker', kindLabel: 'المطعم', reason: 'trial-end',
+      onRetry: () => onUser(auth.currentUser), onLogout: () => logout()
+    });
+    return false;
+  }
   if(r.ok){
     FURSAN_SUB.hide();
     if(r.bar && isMgr) FURSAN_SUB.banner(r.bar, {sub: r.sub, name: r.name});
@@ -3782,10 +3883,29 @@ async function subGate(){
   return false;
 }
 
+function phoneDigits(v){
+  let d = String(v || '').replace(/[^\d]/g, '');
+  if(!d) return '';
+  if(d.indexOf('00') === 0) d = d.slice(2);
+  if(d.indexOf('20') === 0 && d.length >= 12) return d;
+  if(d.charAt(0) === '0' && d.length === 11) return '20' + d.slice(1);
+  return d;
+}
+/* الحساب اللي بيتعمل بالموبايل إيميله المخفي: 2010xxxxxxx@phone.fursan.app */
+function phoneAlias(digits){ return digits + '@phone.fursan.app'; }
+function resolveEmail(id){
+  const v = String(id || '').trim();
+  if(v.indexOf('@') > -1) return v.toLowerCase();
+  const d = phoneDigits(v);
+  return d ? phoneAlias(d) : '';
+}
+
 async function doLogin(){
-  const email = ($('#gEmail')?.value || '').trim();
+  const id = ($('#gEmail')?.value || '').trim();
   const pass = ($('#gPass')?.value || '');
-  if(!email || !pass){ gateErr('اكتب الإيميل والباسورد'); return; }
+  if(!id || !pass){ gateErr('اكتب الإيميل أو الرقم والكود'); return; }
+  const email = resolveEmail(id);
+  if(!email){ gateErr('اكتب إيميل أو رقم موبايل صح'); return; }
   try{
     gateErr('');
     await authMod.signInWithEmailAndPassword(auth, email, pass);
@@ -3815,9 +3935,21 @@ async function doSignup(){
     }else{
       const seed = seedData();
       const settings = Object.assign({}, seed.settings, {name: rest, phone: '', service: 12, counter: 1001, vat: 14, trn: '', mapsUrl: ''});
+      const myPhone = phoneDigits(($('#gPhone')?.value || ''));
+      if(!myPhone || myPhone.length < 10){ gateErr('اكتب رقم موبايلك'); return; }
+      try{
+        await FS.setDoc(FS.doc(DB, 'trials', myPhone), {phone: myPhone, uid, at: Date.now()});
+      }catch(e){
+        gateErr('الرقم ده معمول بيه حساب قبل كده — كلّمنا لو ده حسابك');
+        return;
+      }
       await FS.setDoc(FS.doc(DB, 'restaurants', rid), {
-        code: rid, ownerUid: uid, cats: seed.cats, menu: seed.menu, tables: seed.tables,
-        settings, sub: (window.FURSAN_SUB ? FURSAN_SUB.trialSub() : null), updatedAt: Date.now()
+        code: rid, ownerUid: uid, product: 'restaurant',
+        ownerPhone: myPhone, ownerName: name,
+        cats: seed.cats, menu: seed.menu, tables: seed.tables,
+        settings, sub: (window.FURSAN_SUB ? FURSAN_SUB.trialSub() : null),
+        usage: {orders: 0, cap: TRIAL_ORDERS, at: Date.now()},
+        createdAt: Date.now(), updatedAt: Date.now()
       });
     }
     await FS.setDoc(FS.doc(DB, 'members', uid), {uid, rid, role: 'owner', name, email, at: Date.now()});
@@ -5019,9 +5151,15 @@ function cloudPush(){
   (db.shifts || []).forEach(s => { cur[s.id] = stable(s); });
   for(const id in cur){
     if(cloud.lastOrders[id] !== cur[id]){
+      const isNew = !(id in cloud.lastOrders);
       cloud.lastOrders[id] = cur[id];
       const raw = db.orders.find(o => o.id === id) || (db.shifts || []).find(s => s.id === id);
       M.setDoc(M.doc(F,'restaurants',code,'orders',id), raw).catch(e=>console.warn('push order', e));
+      /* كل أوردر جديد بيزود عدّاد التجربة — السقف بيتقفل منه في القواعد كمان */
+      if(isNew && raw && raw.kind !== 'shift' && cloud.trial){
+        M.updateDoc(M.doc(F,'restaurants',code), {'usage.orders': M.increment(1)})
+          .catch(e=>console.warn('usage', e));
+      }
     }
   }
   for(const id in cloud.lastOrders){
@@ -5055,6 +5193,8 @@ async function connectCloud(){
           db.menu = d.menu;
           db.tables = Array.isArray(d.tables) && d.tables.length ? d.tables : db.tables;
           db.settings = d.settings || db.settings;
+          cloud.usage = d.usage || null;
+          cloud.trial = !!(d.sub && d.sub.trial);
           cloud.lastMeta = metaKey();
           saveLocal(); refresh();
         }

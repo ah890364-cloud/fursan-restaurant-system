@@ -55,8 +55,8 @@ service cloud.firestore {
         && s.get('end', 0) <= cap;
     }
 
-    // التجربة: أي حساب جديد لازم يبدأ بفترة تجربة محددة (٧ أيام) من وقت الإنشاء.
-    // العميل مش قادر يكتب تاريخ انتهاء بعيد — السيرفر بيرفض أي حاجة فوق ٨ أيام.
+    // التجربة: مربوطة بالاستخدام (٧٠ أوردر للمطعم / ٤٠ موعد للعيادة)،
+    // و٣٠ يوم حد أقصى من التسجيل كشبكة أمان. العميل مش قادر يكتب تاريخ أبعد من كده.
     function trialSubOk() {
       let s = request.resource.data.get('sub', {});
       return s is map
@@ -66,19 +66,20 @@ service cloud.firestore {
         && s.get('end', 0) is int
         && s.get('start', 0) is int
         && s.get('end', 0) > request.time.toMillis()
-        && s.get('end', 0) <= request.time.toMillis() + 8 * 86400000
-        && s.get('end', 0) - s.get('start', 0) <= 8 * 86400000
+        && s.get('end', 0) <= request.time.toMillis() + 31 * 86400000
+        && s.get('end', 0) - s.get('start', 0) <= 31 * 86400000
         && s.keys().hasOnly(['plan', 'planLabel', 'status', 'start', 'end', 'lastPay', 'lastPlan', 'amount', 'payCount', 'trial', 'by', 'code']);
     }
 
     // سقف التجربة: عدد الطلبات/المواعيد. العميل بيزوّد العدّاد مع كل واحدة،
-    // والسيرفر بيقفل على ٢٥ حتى لو العميل حاول يلف حولها.
+    // والسيرفر بيقفل على السقف حتى لو العميل حاول يلف حولها (٧٠ مطعم / ٤٠ عيادة).
     function trialCapOk(rid) {
       let d = get(tenantDoc(rid)).data;
       let s = d.get('sub', {});
-      if (s.get('trial', false) != true) return true;
       let u = d.get('usage', {});
-      return u.get('orders', 0) is int && u.get('orders', 0) < 25;
+      let cap = d.get('product', '') == 'clinic' ? 45 : 75;
+      let isTrial = s.get('trial', false) == true;
+      return !isTrial || (u.get('orders', 0) is int && u.get('orders', 0) < cap);
     }
 
     // الحساب شغال؟ لازم اشتراك أو تجربة بتاريخ انتهاء لسه ما عدّاش (ويوم سماحية).
@@ -99,7 +100,11 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.code == rid
-        && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings', 'sub'])
+        && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings', 'sub', 'ownerPhone'])
+        && request.resource.data.ownerPhone is string
+        && request.resource.data.ownerPhone.size() >= 10
+        && exists(/databases/$(database)/documents/trials/$(request.resource.data.ownerPhone))
+        && get(/databases/$(database)/documents/trials/$(request.resource.data.ownerPhone)).data.uid == request.auth.uid
         && trialSubOk();
       allow update: if (isAdmin() && subOnly())
         || (isOwnerOf(rid) && subOnly() && subGrantedOk(rid))
@@ -181,6 +186,16 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedByUid', 'usedAt'])
             && request.resource.data.used == true
             && resource.data.used == false);
+    }
+
+    // حساب واحد لكل رقم موبايل: الرقم بيتحجز مرة واحدة قبل إنشاء الحساب.
+    // الـcreate على مستند موجود بيرفض لوحده، فمحدش يقدر يعمل تجربة تانية بنفس الرقم.
+    match /trials/{phone} {
+      allow get, list: if false;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.phone == phone;
+      allow update, delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     // فهرس الرقم → إيميل الدخول: عشان «دخول بالرقم» يشتغل حتى لو الحساب بإيميل حقيقي.
