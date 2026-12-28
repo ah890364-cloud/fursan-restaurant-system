@@ -9,6 +9,13 @@ const DAY = 86400000;
 let env;
 const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
 
+/* المسح بقى لازم معاه شاهد حذف في نفس الـbatch */
+function delWithTomb(db, rid, oid, by) {
+  const b = writeBatch(db);
+  b.set(doc(db, `restaurants/${rid}/tombstones/${oid}`), { at: Date.now(), by: by });
+  b.delete(doc(db, `restaurants/${rid}/orders/${oid}`));
+  return b.commit();
+}
 function anon() {
   return env.authenticatedContext('guest-' + Math.random().toString(36).slice(2), {
     firebase: { sign_in_provider: 'anonymous' }
@@ -167,42 +174,42 @@ describe('Activation codes: single use + one batch', () => {
 
   beforeEach(async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), 'codes/CODE-OK'), { plan: 'code', planLabel: 'شهر', months: 1, used: false, createdAt: Date.now() });
-      await setDoc(doc(ctx.firestore(), 'codes/CODE-USED'), { plan: 'code', planLabel: 'شهر', months: 1, used: true, usedBy: 'OTHER', createdAt: Date.now() });
+      await setDoc(doc(ctx.firestore(), 'codes/CODE-OK-2026-XYZ'), { plan: 'code', planLabel: 'شهر', months: 1, used: false, createdAt: Date.now() });
+      await setDoc(doc(ctx.firestore(), 'codes/CODE-USED-2026-XYZ'), { plan: 'code', planLabel: 'شهر', months: 1, used: true, usedBy: 'OTHER', createdAt: Date.now() });
     });
   });
 
   it('accepts subscription + code marked used in one batch', async () => {
     const db = as('owner-1');
     const b = writeBatch(db);
-    b.update(doc(db, `restaurants/${RID}`), { sub: newSub('CODE-OK') });
-    b.update(doc(db, 'codes/CODE-OK'), { used: true, usedBy: RID, usedByUid: 'owner-1', usedAt: Date.now() });
+    b.update(doc(db, `restaurants/${RID}`), { sub: newSub('CODE-OK-2026-XYZ') });
+    b.update(doc(db, 'codes/CODE-OK-2026-XYZ'), { used: true, usedBy: RID, usedByUid: 'owner-1', usedAt: Date.now() });
     await assertSucceeds(b.commit());
   });
 
   it('rejects the subscription write alone (code never burned)', async () => {
     const db = as('owner-1');
-    await assertFails(updateDoc(doc(db, `restaurants/${RID}`), { sub: newSub('CODE-OK') }));
+    await assertFails(updateDoc(doc(db, `restaurants/${RID}`), { sub: newSub('CODE-OK-2026-XYZ') }));
   });
 
   it('rejects burning the code without the subscription write', async () => {
     const db = as('owner-1');
-    await assertFails(updateDoc(doc(db, 'codes/CODE-OK'), { used: true, usedBy: RID, usedByUid: 'owner-1', usedAt: Date.now() }));
+    await assertFails(updateDoc(doc(db, 'codes/CODE-OK-2026-XYZ'), { used: true, usedBy: RID, usedByUid: 'owner-1', usedAt: Date.now() }));
   });
 
   it('rejects re-using an already used code', async () => {
     const db = as('owner-1');
     const b = writeBatch(db);
-    b.update(doc(db, `restaurants/${RID}`), { sub: newSub('CODE-USED') });
-    b.update(doc(db, 'codes/CODE-USED'), { used: true, usedBy: RID, usedByUid: 'owner-1', usedAt: Date.now() });
+    b.update(doc(db, `restaurants/${RID}`), { sub: newSub('CODE-USED-2026-XYZ') });
+    b.update(doc(db, 'codes/CODE-USED-2026-XYZ'), { used: true, usedBy: RID, usedByUid: 'owner-1', usedAt: Date.now() });
     await assertFails(b.commit());
   });
 
   it('rejects burning a code for a restaurant the user does not belong to', async () => {
     const db = as('owner-1');
     const b = writeBatch(db);
-    b.update(doc(db, `restaurants/${RID}`), { sub: newSub('CODE-OK') });
-    b.update(doc(db, 'codes/CODE-OK'), { used: true, usedBy: CLINIC, usedByUid: 'owner-1', usedAt: Date.now() });
+    b.update(doc(db, `restaurants/${RID}`), { sub: newSub('CODE-OK-2026-XYZ') });
+    b.update(doc(db, 'codes/CODE-OK-2026-XYZ'), { used: true, usedBy: CLINIC, usedByUid: 'owner-1', usedAt: Date.now() });
     await assertFails(b.commit());
   });
 });
@@ -262,7 +269,7 @@ describe('Per-role permissions', () => {
     await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), `restaurants/${RID}/orders/o2`), { ...order(), id: 'o2' }); });
     await assertFails(deleteDoc(doc(as('wait-1'), `restaurants/${RID}/orders/o2`)));
     await assertFails(deleteDoc(doc(as('cash-1'), `restaurants/${RID}/orders/o2`)));
-    await assertSucceeds(deleteDoc(doc(as('owner-1'), `restaurants/${RID}/orders/o2`)));
+    await assertSucceeds(delWithTomb(as('owner-1'), RID, 'o2', 'owner-1'));
   });
 
   it('clinic: nurse cannot create or edit patient files', async () => {
@@ -295,8 +302,8 @@ describe('Per-role permissions', () => {
     });
     await assertFails(deleteDoc(doc(as('cash-2'), `restaurants/${CLINIC}/orders/pt2`)));
     await assertFails(deleteDoc(doc(as('cash-2'), `restaurants/${CLINIC}/orders/iv2`)));
-    await assertSucceeds(deleteDoc(doc(as('cash-2'), `restaurants/${CLINIC}/orders/ap2`)));
-    await assertSucceeds(deleteDoc(doc(as('owner-2'), `restaurants/${CLINIC}/orders/pt2`)));
+    await assertSucceeds(delWithTomb(as('cash-2'), CLINIC, 'ap2', 'cash-2'));
+    await assertSucceeds(delWithTomb(as('owner-2'), CLINIC, 'pt2', 'owner-2'));
   });
 
   it('kitchen cannot rewrite the restaurant settings/menu', async () => {

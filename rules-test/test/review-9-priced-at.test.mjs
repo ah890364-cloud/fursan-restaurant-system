@@ -45,11 +45,11 @@ describe('١) pricedAt مقفول', () => {
     }));
   });
 
-  it('حتى لو ضاف سطر في removed، تغيير السعر لازم يبان كإنه تسجيل', async () => {
-    /* ده الحد اللي القواعد مش قادرة تمنعه: مش بتتحقق إن سطر removed هو نفسه اللي اتغيّر.
-       الاختبار بيثبّت إن الكتابة بتعدي، والحد موثّق في SECURITY-NOTES. */
+  it('حتى لو ضاف سطر في removed، تغيير السعر مرفوض (الثغرة اتقفلت بـvoids)', async () => {
+    /* قبل voids كان الحد ده مفتوح: سطر removed كان بيسمح بتغيير سعر سطر موجود.
+       دلوقتي items لازم تفضل زي ما هي (prefix)، والشيل بيتسجل في voids بس. */
     await h.seed(`restaurants/${RID}/orders/o-p`, priced());
-    await assertSucceeds(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-p`), {
+    await assertFails(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-p`), {
       items: [{ id: 'm1', name: 'برجر', price: 50, qty: 1 }],
       removed: [{ name: 'برجر', price: 100, qty: 1, amount: 100, by: 'كاشير', at: Date.now(), reason: 'تعديل' }]
     }));

@@ -37,14 +37,16 @@ describe('سيناريو الشيفت الكامل', () => {
     await assertSucceeds(updateDoc(doc(c, `restaurants/${RID}/orders/e2e-c`), {
       items: [line('m1', 'برجر', 100, 1), line('m2', 'بيبسي', 15, 2), line('m3', 'شيبسي', 20, 1)]
     }));
-    /* يمسح صنف من غير تسجيل → مرفوض */
+    /* يمسح صنف: الكاشير ممنوع يكتب voids، المدير هو اللي بيشيل */
+    await assertFails(updateDoc(doc(c, `restaurants/${RID}/orders/e2e-c`), {
+      voids: [{ lineIndex: 2, qty: 1, by: 'كاشير', byId: 'cash-1', at: Date.now(), reason: 'العميل غيّر طلبه' }]
+    }));
+    await assertSucceeds(updateDoc(doc(h.as('mgr-1'), `restaurants/${RID}/orders/e2e-c`), {
+      voids: [{ lineIndex: 2, qty: 1, by: 'مدير', byId: 'mgr-1', at: Date.now(), reason: 'العميل غيّر طلبه' }]
+    }));
+    /* ولو حاول يشيل السطر من items → مرفوض */
     await assertFails(updateDoc(doc(c, `restaurants/${RID}/orders/e2e-c`), {
       items: [line('m1', 'برجر', 100, 1), line('m2', 'بيبسي', 15, 2)]
-    }));
-    /* يمسح صنف بتسجيل → بيعدي */
-    await assertSucceeds(updateDoc(doc(c, `restaurants/${RID}/orders/e2e-c`), {
-      items: [line('m1', 'برجر', 100, 1), line('m2', 'بيبسي', 15, 2)],
-      removed: [{ name: 'شيبسي', price: 20, qty: 1, amount: 20, by: 'كاشير', at: Date.now(), reason: 'العميل غيّر طلبه' }]
     }));
     /* يقبض */
     await assertSucceeds(updateDoc(doc(c, `restaurants/${RID}/orders/e2e-c`), {
