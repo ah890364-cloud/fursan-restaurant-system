@@ -23,9 +23,11 @@
     ],
     trialDays: 30,
     plans: [
-      { id: 'm1', label: 'شهر', months: 1, price: 500 },
-      { id: 'm3', label: '٣ شهور', months: 3, price: 1350 },
-      { id: 'y1', label: 'سنة', months: 12, price: 4800 }
+      { id: 'm1', label: 'شهر · فرع', months: 1, price: 500 },
+      { id: 'm3', label: '٣ شهور · فرع', months: 3, price: 1350 },
+      { id: 'y1', label: 'سنة · فرع', months: 12, price: 4000 },
+      { id: 'b2', label: 'فرعين · شهر', months: 1, price: 900 },
+      { id: 'b3', label: '٣ فروع · شهر', months: 1, price: 1500 }
     ]
   };
 
