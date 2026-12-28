@@ -22,7 +22,7 @@
       { label: 'فودافون كاش / إنستاباي', number: '01228795861', wa: '20101228795861' },
       { label: 'فودافون كاش / إنستاباي', number: '01021332453', wa: '201021332453' }
     ],
-    trialDays: 7,
+    trialDays: 30,
     plans: [
       { id: 'm1', label: 'شهر', months: 1, price: 500 },
       { id: 'm3', label: '٣ شهور', months: 3, price: 1350 },
@@ -113,7 +113,7 @@
   function trialSub() {
     var days = n(CFG.trialDays) || 7;
     return {
-      plan: 'trial', planLabel: 'تجربة ' + days + ' أيام', status: 'active',
+      plan: 'trial', planLabel: 'تجربة مجانية', status: 'active',
       start: Date.now(), end: Date.now() + days * DAY,
       lastPay: 0, lastPlan: '', amount: 0, payCount: 0, trial: true
     };
@@ -367,7 +367,7 @@
     var trialEnd = state.reason === 'trial-end';
     var title = trialEnd ? 'التجربة خلصت' : (stopped ? 'الاشتراك موقوف' : 'اشتراكك خلص');
     var lead = trialEnd
-      ? 'الـ' + (CFG.trialDays || 7) + ' أيام التجربة خلصت. عايز تكمّل «' + (state.name || 'النشاط') + '»؟ فعّل بكود أو حوّل، ونرجعك على طول.'
+      ? 'التجربة المجانية خلصت. عايز تكمّل «' + (state.name || 'النشاط') + '»؟ فعّل بكود أو حوّل، ونرجعك على طول.'
       : (stopped
         ? 'جدّد الباقة أو فعّل كود عشان ترجع تستخدم «' + (state.name || 'النشاط') + '».'
         : 'آخر يوم في اشتراك «' + (state.name || 'النشاط') + '» كان ' + fmtDate(state.sub && state.sub.end) + '.');
