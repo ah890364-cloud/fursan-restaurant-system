@@ -4829,7 +4829,9 @@ function printShift(){
   </style></head><body>
     <h1>تقرير الشيفت — ${esc(db.settings.name)}</h1>
     <div class="sub">${esc(dayLabel)} · اتحسب من نظام مطاعم الفرسان</div>
-    <div class="kv"><span>المبيعات المسجلة (مدفوع)</span><b>${money(T.totPaid)}</b></div>
+    <div class="kv"><span>مبيعات العمال</span><b>${money(T.totPaid)}</b></div>
+    <div class="kv"><span>مبيعات QR</span><b>${money(T.qrAmt)}</b></div>
+    <div class="kv"><span>إجمالي المبيعات</span><b>${money(T.totPaid + T.qrAmt)}</b></div>
     <div class="kv"><span>منها كاش (الدرج)</span><b>${money(cash)}</b></div>
     <div class="kv"><span>فيزا / كارت (بره الدرج)</span><b>${money(cardSystemTotal(day))}</b></div>
     <div class="kv"><span>محفظة + تحويل (بره الدرج)</span><b>${money((payTotals(day).wallet||0)+(payTotals(day).transfer||0))}</b></div>
