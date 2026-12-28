@@ -4,7 +4,7 @@
      اي مطعم بياخد اخر نسخة من النظام اول ما يفتح.
    - الايقونات والملفات الثابتة: كاش مع تحديث في الخلفية. */
 
-var CACHE = 'fursan-static-v4';
+var CACHE = 'fursan-static-v5';
 var STATIC = [
   'icon-192.png',
   'icon-512.png',
