@@ -3966,6 +3966,7 @@ async function doSignup(){
   const email = ($('#gEmail')?.value || '').trim();
   const pass = ($('#gPass')?.value || '');
   const oldCode = (($('#gRestCode')?.value || '').trim().toUpperCase()) || '';
+  const myPhone = phoneDigits(($('#gPhone')?.value || ''));
   if(!rest){ gateErr('اكتب اسم المطعم'); return; }
   if(!name){ gateErr('اكتب اسمك'); return; }
   if(!email){ gateErr('اكتب الإيميل'); return; }
@@ -3983,7 +3984,6 @@ async function doSignup(){
     }else{
       const seed = seedData();
       const settings = Object.assign({}, seed.settings, {name: rest, phone: '', service: 12, counter: 1001, vat: 14, trn: '', mapsUrl: ''});
-      const myPhone = phoneDigits(($('#gPhone')?.value || ''));
       if(!myPhone || myPhone.length < 10){ gateErr('اكتب رقم موبايلك'); return; }
       try{
         await FS.setDoc(FS.doc(DB, 'trials', myPhone), {phone: myPhone, uid, at: Date.now()});
