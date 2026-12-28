@@ -569,7 +569,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
         <p>كل عامل وسطره: أوردراته، خصوماته، الأصناف اللي شالها، إلغاءاته، ووقت شغله.</p>
       </div>
       <div class="toolbar">
-        <input type="date" id="teamDate" onchange="state.teamDay=this.value;renderTeam()" style="padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);font-weight:700">
+        <input type="date" id="teamDate" onchange="state.teamDay=this.value;syncDayLabel('teamDate');renderTeam()" style="padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);font-weight:700"><span id="teamDateLbl" style="font-size:12px;color:var(--muted);font-weight:700"></span>
         <button class="btn ghost" onclick="printShift()">طباعة تقرير الشيفت</button>
         <button class="btn ghost" onclick="renderTeam()">تحديث</button>
       </div>
@@ -585,7 +585,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
         <p>مبيعات اليوم، عدد الأوردرات، أشهر الأصناف، إجمالي كل ترابيزة، والفواتير الملغية.</p>
       </div>
       <div class="toolbar">
-        <input type="date" id="repDate" onchange="state.repDay=this.value;renderReports()" style="padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);font-weight:700">
+        <input type="date" id="repDate" onchange="state.repDay=this.value;syncDayLabel('repDate');renderReports()" style="padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);font-weight:700"><span id="repDateLbl" style="font-size:12px;color:var(--muted);font-weight:700"></span>
         <button class="btn ghost" onclick="go('team')">شاشة الفريق</button>
         <button class="btn ghost" onclick="renderReports()">تحديث</button>
       </div>
@@ -3549,7 +3549,7 @@ function renderInvoiceView(){
           <span>${esc(r.name)} ×${r.qty} — ${esc(r.by||'')} ${hhmm(r.at)}</span><span style="white-space:nowrap">− ${money(r.amount)}</span>
         </div>`).join('')}
       </div>` : ''}
-      <div class="foot">شكرًا لزيارتكم — ${esc(db.settings.name)}<br>الفاتورة دي تجريبية من نظام الفرسان</div>
+      <div class="foot">شكرًا لزيارتكم — ${esc(db.settings.name)}</div>
     </div>
     <div class="inv-actions">
       <button class="btn ghost" onclick="window.print()">طباعة (٨٠ مم)</button>
@@ -3680,6 +3680,18 @@ function renderGate(){
       <button class="btn gold" style="width:100%" onclick="doJoinSignup()">إنشاء الحساب والانضمام</button>
       <div class="sep"></div>
       <button class="btn ghost" style="width:100%" onclick="joinToken=null;renderGate()">عندي حساب بالفعل</button>`;
+  } else if(authMode === 'forgot'){
+    const waNum = (window.FURSAN_SUB && FURSAN_SUB.cfg.accounts[0] && FURSAN_SUB.cfg.accounts[0].wa) || '';
+    box.innerHTML = `<h3>نسيت الباسورد</h3>
+      <p>اكتب إيميل حسابك، وهنبعتلك لينك تعمل بيه باسورد جديد.</p>
+      <div class="field"><label>الإيميل</label><input id="gReset" inputmode="email" dir="ltr" style="text-align:start" autocomplete="email"></div>
+      <div class="gerr" id="gErr"></div>
+      <button class="btn gold" style="width:100%" onclick="doForgot()">ابعت اللينك</button>
+      <div class="sep"></div>
+      <button class="btn ghost" style="width:100%" onclick="authMode='login';renderGate()">رجوع للدخول</button>
+      <div class="hint" style="margin-top:10px;text-align:center">حسابك معمول برقم موبايل بس ومفيش عليه إيميل؟ ${
+        waNum ? '<a href="https://wa.me/' + waNum + '?text=' + encodeURIComponent('محتاج أرجّع باسورد حسابي على نظام الفرسان') + '" target="_blank" rel="noopener" style="color:var(--gold2);font-weight:800">كلّمنا واتساب</a> وهنظبطهولك.'
+              : 'كلّم صاحب النظام وهو يظبطهولك.'}</div>`;
   } else if(authMode === 'signup'){
     box.innerHTML = `<h3>مطعم جديد</h3>
       <p>اعمل حساب مطعمك بإيميل وباسورد. بياناتك معزولة عن أي مطعم تاني، ومحدش يقدر يقراها غيرك انت وعمالك.</p>
@@ -3703,6 +3715,7 @@ function renderGate(){
       <div class="sep"></div>
       <button class="btn gold" style="width:100%" onclick="location.href='https://ah890364-cloud.github.io/fursan/'">جرّب ٧٠ أوردر مجانًا</button>
       <button class="btn ghost" style="width:100%;margin-top:8px" onclick="authMode='signup';renderGate()">مطعم جديد — اعمل حساب</button>
+      <button class="btn ghost" style="width:100%;margin-top:8px" onclick="openForgot()">نسيت الباسورد؟</button>
       <div class="hint" style="margin-top:10px;text-align:center">معاك دعوة من مطعم؟ افتح لينك الدعوة اللي وصللك.</div>`;
   }
   box.dataset.mode = joinToken ? 'join' : authMode;
@@ -3900,16 +3913,51 @@ function resolveEmail(id){
   return d ? phoneAlias(d) : '';
 }
 
+function openForgot(){ authMode = 'forgot'; renderGate(); }
+
 async function doLogin(){
   const id = ($('#gEmail')?.value || '').trim();
   const pass = ($('#gPass')?.value || '');
   if(!id || !pass){ gateErr('اكتب الإيميل أو الرقم والكود'); return; }
-  const email = resolveEmail(id);
+  let email = resolveEmail(id);
   if(!email){ gateErr('اكتب إيميل أو رقم موبايل صح'); return; }
+  const digits = id.indexOf('@') < 0 ? phoneDigits(id) : '';
   try{
     gateErr('');
-    await authMod.signInWithEmailAndPassword(auth, email, pass);
-  }catch(e){ gateErr(authErrText(e)); }
+    try{
+      await authMod.signInWithEmailAndPassword(auth, email, pass);
+    }catch(e){
+      /* الحساب ممكن يكون بإيميل حقيقي والرقم متسجل في phoneIndex */
+      if(!digits || String((e && e.code) || '').indexOf('user-not-found') < 0) throw e;
+      const sn = await FS.getDoc(FS.doc(DB, 'phoneIndex', digits)).catch(function(){ return null; });
+      const real = (sn && sn.exists() && sn.data().e) ? String(sn.data().e) : '';
+      if(!real || real === email) throw e;
+      email = real;
+      await authMod.signInWithEmailAndPassword(auth, email, pass);
+    }
+  }catch(e){
+    if(digits && String((e && e.code) || '').indexOf('user-not-found') >= 0)
+      gateErr('مفيش حساب بالرقم ده. جرّب الإيميل أو «نسيت الباسورد».');
+    else gateErr(authErrText(e));
+  }
+}
+
+async function doForgot(){
+  const v = ($('#gReset')?.value || '').trim();
+  if(!v){ gateErr('اكتب الإيميل'); return; }
+  if(v.indexOf('@') < 0){
+    gateErr('الحساب بالرقم مش بيتبعت عليه لينك. كلّمنا على واتساب من اللينك اللي تحت.');
+    return;
+  }
+  try{
+    gateErr('');
+    await authMod.sendPasswordResetEmail(auth, v.toLowerCase());
+    alert('بعتنا لينك على ' + v + ' تعمل بيه باسورد جديد. بص على الإنبوكس (وممكن يكون في السبام).');
+    authMode = 'login'; renderGate();
+  }catch(e){
+    if(String((e && e.code) || '').indexOf('user-not-found') >= 0) gateErr('مفيش حساب بالإيميل ده');
+    else gateErr(authErrText(e));
+  }
 }
 
 async function doSignup(){
@@ -4382,9 +4430,18 @@ function recordCash(day){
 }
 
 /* ---------- شاشة الفريق ---------- */
+function syncDayLabel(id){
+  const i = document.getElementById(id), l = document.getElementById(id + 'Lbl');
+  if(!i || !l) return;
+  if(!i.value){ l.textContent = ''; return; }
+  const d = new Date(i.value + 'T00:00:00');
+  l.textContent = d.toLocaleDateString('ar-EG-u-nu-latn', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+}
+
 function renderTeam(){
   const day = state.teamDay || dayKey(Date.now());
   const dEl = $('#teamDate'); if(dEl && dEl.value !== day) dEl.value = day;
+  syncDayLabel('teamDate');
   const T = teamData(day);
   const myShift = session ? openShiftOf(session.id) : null;
   const cash = cashSystemTotal(day), card = cardSystemTotal(day), lastCheck = cashCheckFor(day);
@@ -4594,6 +4651,7 @@ function orderMoney(o){ return orderTotal(o).total; }
 function renderReports(){
   const day = repDay();
   const dEl = $('#repDate'); if(dEl && dEl.value !== day) dEl.value = day;
+  syncDayLabel('repDate');
 
   const all = db.orders.filter(o => dayKey(o.paidAt || o.createdAt) === day);
   const canceled = all.filter(o => o.status === 'canceled');
@@ -4965,6 +5023,19 @@ let CM = {rid:null, table:null, menu:null, cat:'all', cart:[], step:'menu', name
 function custTotal(){ return CM.cart.reduce((s,i)=>s+i.price*i.qty,0); }
 function custCount(){ return CM.cart.reduce((a,i)=>a+i.qty,0); }
 
+/* منيو QR بيفتح تطبيق Firebase لوحده باسم qr-menu، فجلسة الزائر المجهولة
+   مش بتلمس جلسة صاحب المطعم ولا بتستبدلها على نفس الجهاز. */
+let cmMods = null;
+async function custAuth(){
+  if(cmMods) return cmMods;
+  const appMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js');
+  const aMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js');
+  const fMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js');
+  const app = appMod.initializeApp(CFG.firebase, 'qr-menu');
+  cmMods = { auth: aMod.getAuth(app), db: fMod.getFirestore(app), fs: fMod, aMod: aMod };
+  return cmMods;
+}
+
 async function bootCustomer(){
   document.body.classList.add('cust');
   const q = new URLSearchParams(location.search);
@@ -4972,9 +5043,9 @@ async function bootCustomer(){
   CM.table = (q.get('t') || '').trim() || null;
   renderCust();
   try{
-    await initFirebase();
-    try{ await authMod.signInAnonymously(auth); }catch(e){ console.warn('anon', e); }
-    const snap = await FS.getDoc(FS.doc(DB, 'publicMenu', CM.rid));
+    const m = await custAuth();
+    if(!m.auth.currentUser){ try{ await m.aMod.signInAnonymously(m.auth); }catch(e){ console.warn('anon', e); } }
+    const snap = await m.fs.getDoc(m.fs.doc(m.db, 'publicMenu', CM.rid));
     if(snap.exists()) CM.menu = snap.data();
   }catch(e){ console.warn('cust boot', e); }
   renderCust();
@@ -5073,7 +5144,8 @@ async function sendCustOrder(){
     staffId: null, staffName: 'العميل (QR)'
   };
   try{
-    await FS.setDoc(FS.doc(DB, 'restaurants', CM.rid, 'orders', id), order);
+    const m = await custAuth();
+    await m.fs.setDoc(m.fs.doc(m.db, 'restaurants', CM.rid, 'orders', id), order);
     CM.step = 'done'; CM.cart = []; CM.busy = false; renderCust();
   }catch(e){
     CM.busy = false; CM.err = 'الطلب مش اتبعت: ' + (e.code || e.message || '') + ' — نادي على الكاشير';
