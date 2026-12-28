@@ -3928,7 +3928,7 @@ async function doLogin(){
       await authMod.signInWithEmailAndPassword(auth, email, pass);
     }catch(e){
       /* الحساب ممكن يكون بإيميل حقيقي والرقم متسجل في phoneIndex */
-      if(!digits || String((e && e.code) || '').indexOf('user-not-found') < 0) throw e;
+      if(!digits) throw e;
       const sn = await FS.getDoc(FS.doc(DB, 'phoneIndex', digits)).catch(function(){ return null; });
       const real = (sn && sn.exists() && sn.data().e) ? String(sn.data().e) : '';
       if(!real || real === email) throw e;
