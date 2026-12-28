@@ -163,10 +163,15 @@
             if (d.settings && d.settings.name) out.name = d.settings.name;
           }
         })
-        .catch(function (e) { console.warn('sub check', e); })
+        .catch(function (e) {
+          console.warn('sub check', e);
+          var ec = (e && e.code) || '';
+          var em = String((e && e.message) || e || '');
+          if (ec === 'permission-denied' || em.indexOf('permission-denied') >= 0) out.denied = true;
+        })
         .then(function () {
-          out.status = statusOf(out.sub);
-          out.ok = (out.status === 'active' || out.status === 'none' || out.status === 'warn' || out.status === 'today' || out.status === 'last');
+          out.status = out.denied ? 'locked' : statusOf(out.sub);
+          out.ok = !out.denied && (out.status === 'active' || out.status === 'none' || out.status === 'warn' || out.status === 'today' || out.status === 'last');
           out.bar = (out.status === 'warn' || out.status === 'today' || out.status === 'last') ? out.status : null;
           out.lockAt = lockAt(out.sub);
           state.sub = out.sub;
