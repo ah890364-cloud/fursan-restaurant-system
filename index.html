@@ -3560,6 +3560,11 @@ function renderInvoiceView(){
           <span>${esc(r.name)} ×${r.qty} — ${esc(r.by||'')} ${hhmm(r.at)}</span><span style="white-space:nowrap">− ${money(r.amount)}</span>
         </div>`).join('')}
       </div>` : ''}
+      ${paidOf(o)>0 ? `<div style="margin-top:8px;border-top:1px dashed #ddd;padding-top:6px">
+        ${orderPayments(o).map(p=>`<div class="tr" style="font-size:10.5px"><span>${payName(p.method)} · ${hhmm(p.at)}</span><span>${money(p.amount)}</span></div>`).join('')}
+        ${dueOf(o)>0 ? `<div class="tr" style="font-size:11px;color:#a33"><span>الباقي</span><span>${money(dueOf(o))}</span></div>` : ''}
+        ${refundedOf(o)>0 ? `<div class="tr" style="font-size:10.5px;color:#a33"><span>استرداد</span><span>− ${money(refundedOf(o))}</span></div>` : ''}
+      </div>` : ''}
       <div class="foot">شكرًا لزيارتكم — ${esc(db.settings.name)}</div>
     </div>
     <div class="inv-actions">
@@ -3569,14 +3574,23 @@ function renderInvoiceView(){
       <button class="btn wa" onclick="sendReview('${o.id}')">اطلب تقييم على جوجل</button>
       <div class="full">
         <div class="field" style="margin:0 0 8px"><label>رقم العميل على واتساب (اختياري)</label><input id="waPhone" value="${esc(state.waPhone||'')}" oninput="state.waPhone=this.value" placeholder="01xxxxxxxxx" inputmode="tel"></div>
-        <div class="field" style="margin:0 0 8px"><label>طريقة الدفع</label><select id="payMethod">
-          <option value="cash" ${o.payMethod!=='card'?'selected':''}>كاش</option>
-          <option value="card" ${o.payMethod==='card'?'selected':''}>فيزا / كارت</option>
-        </select></div>
         ${o.status==='canceled'
           ? `<div class="gerr" style="text-align:center">الفاتورة دي ملغية — مفيش دفع عليها</div>`
-          : `<button class="btn gold" style="width:100%" onclick="markPaid('${o.id}')">${o.status==='paid'?'مدفوعة':'تسجيل الدفع'}</button>`}
+          : `<div class="rrow"><span>المدفوع</span><b>${money(paidOf(o))}</b></div>
+             ${dueOf(o)>0 ? `<div class="rrow"><span><b style="color:var(--gold2)">الباقي</b></span><b>${money(dueOf(o))}</b></div>` : ''}
+             ${refundedOf(o)>0 ? `<div class="rrow"><span>اتردّ</span><b style="color:#ffb4ae">− ${money(refundedOf(o))}</b></div>` : ''}
+             ${dueOf(o)>0 ? `
+             <div class="field" style="margin:8px 0"><label>المدفوع دلوقتي</label><input id="payAmount" type="number" min="0" step="1" value="${dueOf(o)}" inputmode="numeric"></div>
+             <div class="field" style="margin:0 0 8px"><label>طريقة الدفع</label><select id="payMethod">
+               <option value="cash">كاش — في الدرج</option>
+               <option value="card">فيزا / كارت</option>
+               <option value="wallet">محفظة</option>
+               <option value="transfer">تحويل</option>
+             </select></div>
+             <button class="btn gold" style="width:100%" onclick="recordPayment('${o.id}')">${paidOf(o)>0?'تحصيل الباقي':'تسجيل الدفع'}</button>`
+             : `<div class="hint" style="text-align:center;padding:6px 0">الفاتورة مدفوعة بالكامل</div>`}`}
       </div>
+      ${paidOf(o)>0 && (paidOf(o)-refundedOf(o))>0.005 ? `<button class="btn ghost" onclick="openRefund('${o.id}')">استرداد</button>` : ''}
       ${o.status!=='canceled'?`<button class="btn ghost" onclick="openDiscount('${o.id}')">خصم</button>
       ${o.status!=='paid'?`<button class="btn ghost" onclick="openRemoveItems('${o.id}')">شيل صنف</button>`:''}
       <button class="btn danger" onclick="cancelOrder('${o.id}')">إلغاء الفاتورة</button>`:`<div class="full"><div class="gerr" style="text-align:center">الفاتورة دي ملغية${o.cancelReason?' — '+esc(o.cancelReason):''}${o.canceledBy?' · '+esc(o.canceledBy):''}${o.kitchenStarted?' · المطبخ كان بدأ فيها':''}</div></div>`}
@@ -3626,15 +3640,93 @@ function sendReview(id){
   toast('بنفتح واتساب برسالة التقييم');
 }
 
-function markPaid(id){
+/* ---------- الدفع: طرق متعددة + جزئي + استرداد ---------- */
+const PAY_METHODS = {cash:'كاش', card:'فيزا / كارت', wallet:'محفظة', transfer:'تحويل'};
+function payName(m){ return PAY_METHODS[m] || PAY_METHODS.cash; }
+function orderPayments(o){
+  if(Array.isArray(o.payments)) return o.payments;
+  if(o.status === 'paid') return [{id:'legacy', amount: orderMoney(o), method: o.payMethod || 'cash', at: o.paidAt || o.createdAt, by: o.paidBy || ''}];
+  return [];
+}
+function paidOf(o){ return Math.round(orderPayments(o).reduce((a,p)=>a+(Number(p.amount)||0),0)*100)/100; }
+function refundedOf(o){ return Math.round((Array.isArray(o.refunds)?o.refunds:[]).reduce((a,r)=>a+(Number(r.amount)||0),0)*100)/100; }
+function dueOf(o){ return Math.max(0, Math.round((orderMoney(o) - paidOf(o))*100)/100); }
+function payStatusOf(o){
+  if(o.status === 'canceled') return 'canceled';
+  const p = paidOf(o), t = orderMoney(o);
+  if(p <= 0) return 'open';
+  return (p + 0.005 >= t) ? 'paid' : 'partial';
+}
+function payTotals(day){
+  const t = {cash:0, card:0, wallet:0, transfer:0};
+  db.orders.forEach(o => orderPayments(o).forEach(p => {
+    if(dayKey(p.at) === day && t[p.method] != null) t[p.method] += Number(p.amount) || 0;
+  }));
+  Object.keys(t).forEach(k => t[k] = Math.round(t[k]*100)/100);
+  return t;
+}
+function refundTotals(day){
+  const t = {cash:0, card:0};
+  db.orders.forEach(o => (o.refunds||[]).forEach(r => {
+    if(dayKey(r.at) === day && t[r.method] != null) t[r.method] += Number(r.amount) || 0;
+  }));
+  Object.keys(t).forEach(k => t[k] = Math.round(t[k]*100)/100);
+  return t;
+}
+function recordPayment(id){
   const o = db.orders.find(x=>x.id===id); if(!o) return;
   if(o.status === 'canceled'){ toast('الفاتورة دي ملغية — مينفعش تتسجل مدفوعة'); return; }
-  if(o.status === 'paid'){ toast('الفاتورة مدفوعة بالفعل'); return; }
-  o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = actorName(); o.paidById = actorId();
-  o.payMethod = ($('#payMethod')?.value) || o.payMethod || 'cash';
-  save();
-  toast('تم تسجيل الدفع — الترابيزة بقت فاضية');
-  renderInvoiceView();
+  const due = dueOf(o);
+  if(due <= 0.005){ toast('الفاتورة مدفوعة بالفعل'); return; }
+  const el = $('#payAmount');
+  let amt = (el && String(el.value).trim() !== '') ? Number(el.value) : due;
+  if(!(amt > 0)){ toast('اكتب المبلغ المدفوع'); return; }
+  if(amt > due + 0.01) amt = due;
+  amt = Math.round(amt*100)/100;
+  const method = ($('#payMethod')?.value) || 'cash';
+  o.payments = orderPayments(o).concat([{id:uid('pay'), amount:amt, method, at:Date.now(), by:actorName(), byId:actorId()}]);
+  o.payMethod = method;
+  const left = dueOf(o);
+  if(left <= 0.005){
+    o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = actorName(); o.paidById = actorId();
+    toast('تم تسجيل الدفع — الفاتورة مدفوعة');
+  } else {
+    o.status = 'partial';
+    toast('مدفوع جزئيًا — الباقي ' + money(left));
+  }
+  save(); renderInvoiceView();
+}
+function markPaid(id){ recordPayment(id); }
+function openRefund(id){
+  const o = db.orders.find(x=>x.id===id); if(!o) return;
+  const paid = paidOf(o), ref = refundedOf(o);
+  if(paid <= 0){ toast('مفيش دفع على الفاتورة دي'); return; }
+  const left = Math.round((paid - ref)*100)/100;
+  if(left <= 0){ toast('الفاتورة دي اتردّت بالكامل'); return; }
+  $('#modalBox').innerHTML = `<h3>استرداد — فاتورة #${esc(o.code)}</h3>
+    <p class="syncnote">المتاح للاسترداد: ${money(left)}</p>
+    <div class="field"><label>المبلغ</label><input id="rfAmt" type="number" min="0" step="1" value="${left}" inputmode="numeric"></div>
+    <div class="field"><label>طريقة الاسترداد</label><select id="rfMethod">
+      <option value="cash">كاش — بيقل من الدرج</option>
+      <option value="card">فيزا / كارت — مش من الدرج</option>
+    </select></div>
+    <div class="field"><label>السبب (اختياري)</label><input id="rfWhy" placeholder="مثال: العميل مشي / طلب غلط"></div>
+    <div class="gerr" id="rfErr"></div>
+    <div class="modal-acts"><button class="btn danger" onclick="doRefund('${id}')">تأكيد الاسترداد</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
+  showModal();
+}
+function doRefund(id){
+  const o = db.orders.find(x=>x.id===id); if(!o) return;
+  const left = Math.round((paidOf(o) - refundedOf(o))*100)/100;
+  const amt = Math.round(Number($('#rfAmt')?.value)*100)/100;
+  const err = $('#rfErr');
+  if(!(amt > 0)){ if(err) err.textContent = 'اكتب مبلغ أكبر من صفر'; return; }
+  if(amt > left + 0.01){ if(err) err.textContent = 'أكبر من المبلغ المدفوع'; return; }
+  const method = ($('#rfMethod')?.value) || 'cash';
+  o.refunds = (Array.isArray(o.refunds)?o.refunds:[]).concat([{id:uid('rf'), amount:amt, method,
+    reason:(($('#rfWhy')?.value)||'').trim(), at:Date.now(), by:actorName(), byId:actorId()}]);
+  save(); closeModal(); renderInvoiceView();
+  toast('تم استرداد ' + money(amt) + (method === 'cash' ? ' من الدرج' : ' على الكارت'));
 }
 
 
@@ -4464,12 +4556,12 @@ function dayPaid(day){
   return db.orders.filter(o => o.status === 'paid' && dayKey(o.paidAt || o.createdAt) === day);
 }
 function cashSystemTotal(day){
-  return dayPaid(day).filter(o => (o.payMethod || 'cash') === 'cash')
-    .reduce((a,o)=> a + orderMoney(o), 0);
+  const p = payTotals(day), r = refundTotals(day);
+  return Math.round((p.cash - r.cash)*100)/100;
 }
 function cardSystemTotal(day){
-  return dayPaid(day).filter(o => o.payMethod === 'card')
-    .reduce((a,o)=> a + orderMoney(o), 0);
+  const p = payTotals(day), r = refundTotals(day);
+  return Math.round((p.card - r.card)*100)/100;
 }
 function cashCheckFor(day){
   const list = Array.isArray(db.settings.cashChecks) ? db.settings.cashChecks : [];
@@ -4577,7 +4669,8 @@ function renderTeam(){
     const os = db.orders.filter(o => inWin(o) && (!s.staffId || o.staffId === s.staffId));
     const paid = os.filter(o => o.status === 'paid');
     const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
-    const cashIn = paid.filter(o => (o.payMethod || 'cash') === 'cash').reduce((a,o) => a + orderMoney(o), 0);
+    const byM = m => paid.reduce((a,o) => a + orderPayments(o).filter(p=>p.method===m).reduce((x,p)=>x+(Number(p.amount)||0),0), 0);
+    const cashIn = byM('cash'), cardIn = byM('card'), walIn = byM('wallet'), trIn = byM('transfer');
     const disc = os.reduce((a,o) => a + Math.max(0, Number(o.discount && o.discount.amount) || 0), 0);
     const canc = os.filter(o => o.status === 'canceled');
     const cancAmt = canc.reduce((a,o) => a + orderMoney(o), 0);
@@ -4588,6 +4681,9 @@ function renderTeam(){
         <div class="mini">
           <span>مبيعات <b>${money(sales)}</b></span>
           <span>كاش <b>${money(cashIn)}</b></span>
+          <span>فيزا <b>${money(cardIn)}</b></span>
+          <span>محفظة <b>${money(walIn)}</b></span>
+          <span>تحويل <b>${money(trIn)}</b></span>
           <span>خصومات <b>${money(disc)}</b></span>
           <span>إلغاءات <b>${canc.length} · ${money(cancAmt)}</b></span>
         </div>
@@ -4680,7 +4776,10 @@ function printShift(){
     <h1>تقرير الشيفت — ${esc(db.settings.name)}</h1>
     <div class="sub">${esc(dayLabel)} · اتحسب من نظام مطاعم الفرسان</div>
     <div class="kv"><span>المبيعات المسجلة (مدفوع)</span><b>${money(T.totPaid)}</b></div>
-    <div class="kv"><span>منها كاش</span><b>${money(cash)}</b></div>
+    <div class="kv"><span>منها كاش (الدرج)</span><b>${money(cash)}</b></div>
+    <div class="kv"><span>فيزا / كارت (بره الدرج)</span><b>${money(cardSystemTotal(day))}</b></div>
+    <div class="kv"><span>محفظة + تحويل (بره الدرج)</span><b>${money((payTotals(day).wallet||0)+(payTotals(day).transfer||0))}</b></div>
+    <div class="kv"><span>استردادات كاش</span><b>${money(refundTotals(day).cash)}</b></div>
     <div class="kv"><span>منها فيزا / كارت</span><b>${money(card)}</b></div>
     <div class="kv"><span>الخصومات</span><b>${money(T.totDisc)}</b></div>
     <div class="kv"><span>الإلغاءات (${T.totCancN} فاتورة)</span><b>${money(T.totCanc)}</b></div>
@@ -4786,6 +4885,18 @@ function renderReports(){
   });
   canceled.forEach(o => { S(o.canceledBy || 'من غير تسجيل').canc += orderMoney(o); });
 
+  const _pay = payTotals(day), _ref = refundTotals(day);
+  const _split = {dineCash:0, dineCard:0, dineWallet:0, dineTransfer:0, delivery:0, takeaway:0};
+  paid.forEach(o => {
+    const t = orderMoney(o);
+    const byM = m => orderPayments(o).filter(p=>p.method===m).reduce((a,p)=>a+(Number(p.amount)||0),0);
+    const cashAmt = byM('cash'), cardAmt = byM('card'), walAmt = byM('wallet'), trAmt = byM('transfer');
+    if(orderType(o) === 'delivery') _split.delivery += t;
+    else if(orderType(o) === 'takeaway') _split.takeaway += t;
+    else { _split.dineCash += cashAmt; _split.dineCard += cardAmt; _split.dineWallet += walAmt; _split.dineTransfer += (trAmt + Math.max(0, t - cashAmt - cardAmt - walAmt - trAmt)); }
+  });
+  const _outstanding = db.orders.filter(o => o.status !== 'canceled').reduce((a,o)=>a+dueOf(o),0);
+  const _openCount = db.orders.filter(o => o.status !== 'canceled' && dueOf(o) > 0.005).length;
   const dayLabel = new Date(day + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn',
     {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
 
@@ -4797,6 +4908,30 @@ function renderReports(){
       <div class="stat"><small>فواتير ملغية</small><b>${canceled.length}</b></div>
     </div>
     <p class="hint" style="margin:-6px 0 14px">${esc(dayLabel)} · مفتوح دلوقتي: ${openNow.length} أوردر بإجمالي ${money(openTotal)}</p>
+    <div class="stat-row">
+      <div class="stat"><small>محصّل كاش (الدرج)</small><b>${money(_pay.cash - _ref.cash)}</b></div>
+      <div class="stat"><small>محصّل فيزا / كارت</small><b>${money(_pay.card - _ref.card)}</b></div>
+      <div class="stat"><small>محصّل محفظة</small><b>${money(_pay.wallet)}</b></div>
+      <div class="stat"><small>محصّل تحويل</small><b>${money(_pay.transfer)}</b></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><small>صالة كاش</small><b>${money(_split.dineCash)}</b></div>
+      <div class="stat"><small>صالة فيزا / كارت</small><b>${money(_split.dineCard)}</b></div>
+      <div class="stat"><small>صالة محفظة</small><b>${money(_split.dineWallet)}</b></div>
+      <div class="stat"><small>صالة تحويل</small><b>${money(_split.dineTransfer)}</b></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><small>دليفري</small><b>${money(_split.delivery)}</b></div>
+      <div class="stat"><small>تيك أواي</small><b>${money(_split.takeaway)}</b></div>
+      <div class="stat"><small>استردادات</small><b style="color:#ffb4ae">${money(_ref.cash + _ref.card)}</b></div>
+      <div class="stat"><small>منها كاش (بيقل من الدرج)</small><b>${money(_ref.cash)}</b></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><small>لسه على العملاء</small><b style="color:#ffd8a8">${money(_outstanding)}</b></div>
+      <div class="stat"><small>فواتير عليها باقي</small><b>${_openCount}</b></div>
+      <div class="stat"><small>المفروض في الدرج</small><b>${money(_pay.cash - _ref.cash)}</b></div>
+      <div class="stat"><small>فيزا + محفظة + تحويل (بره الدرج)</small><b>${money(_pay.card + _pay.wallet + _pay.transfer - _ref.card)}</b></div>
+    </div>
     <div class="rep">
       <div class="card">
         <h3>أشهر الأصناف <span>${live.length ? 'أعلى ' + top.length : ''}</span></h3>
