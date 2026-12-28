@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#07070b">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="application-name" content="نظام الفرسان">
+<meta name="application-name" content="نظام المطاعم">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Forsan System">
-<title>نظام الفرسان — مطاعم</title>
-<meta name="description" content="نظام الفرسان لإدارة المطاعم: منيو وأسعار، ترابيزات، أوردرات، شاشة مطبخ، فاتورة واتساب، وتقارير — من وكالة الفرسان للتسويق الإلكتروني والاستثمار العقاري.">
+<meta name="apple-mobile-web-app-title" content="المطاعم">
+<title>نظام المطاعم — إدارة المطاعم والطلبات</title>
+<meta name="description" content="نظام المطاعم: منيو وأسعار، ترابيزات، أوردرات، شاشة مطبخ، فاتورة واتساب، وتقارير — من وكالة الفرسان للتسويق الإلكتروني والاستثمار العقاري.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preload" as="image" href="crest-header.webp">
@@ -57,11 +57,10 @@ header.top{position:sticky;top:0;z-index:40;background-color:#08080d;
     radial-gradient(80% 70% at 4% 130%, rgba(217,178,95,.05), transparent 60%),
     #080808}
 .crest{position:absolute;inset:0;z-index:0;pointer-events:none;user-select:none;
-  background-image:url(crest-header.webp);background-repeat:no-repeat;
-  background-position:right var(--crest-right) top var(--crest-top);
-  background-size:auto var(--crest-h);
+  display:none;
   -webkit-mask-image:linear-gradient(to bottom,#000 0,#000 34%,rgba(0,0,0,.80) 50%,rgba(0,0,0,.34) 66%,transparent 80%);
   mask-image:linear-gradient(to bottom,#000 0,#000 34%,rgba(0,0,0,.80) 50%,rgba(0,0,0,.34) 66%,transparent 80%)}
+.crest svg{display:none}
 .top-hero::before{content:"";position:absolute;inset-inline:0;bottom:0;height:54%;z-index:1;
   background:linear-gradient(to top,#080808 10%,rgba(8,8,8,.86) 44%,rgba(8,8,8,.45) 72%,transparent)}
 .top-hero::after{content:"";position:absolute;inset-inline:0;bottom:0;height:1px;z-index:3;
@@ -70,7 +69,11 @@ header.top{position:sticky;top:0;z-index:40;background-color:#08080d;
   padding:9px 16px 12px}
 .top-acts{display:flex;align-items:center;gap:8px;align-self:flex-end}
 .top-acts .badge{margin-inline-start:0}
-.brand{display:flex;align-items:flex-end;gap:10px;min-width:0;align-self:flex-start;max-width:84%}
+.brand{display:flex;align-items:center;gap:11px;min-width:0;align-self:flex-start;max-width:88%}
+.brand-mark{flex:0 0 auto;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;
+  border:1px solid var(--line2);color:var(--gold2);
+  background:radial-gradient(circle at 30% 20%,rgba(246,223,160,.26),rgba(217,178,95,.06))}
+.brand-mark svg{width:26px;height:26px;display:block}
 .brand-txt{min-width:0;overflow:hidden}
 .brand-txt b{display:block;font-size:clamp(20px,6.6vw,26px);line-height:1.12;letter-spacing:.2px;
   background:linear-gradient(180deg,#fff8e6,var(--gold) 58%,var(--gold3));
@@ -140,6 +143,10 @@ nav.bottom button.on{color:var(--gold2);background:rgba(217,178,95,.10)}
 main{padding:18px 0 104px;position:relative;z-index:1}
 @media(min-width:860px){main{padding-bottom:40px}}
 
+.mon-h{display:flex;align-items:center;gap:9px}
+.mon-mark{flex:0 0 auto;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;
+  border:1px solid rgba(155,139,245,.45);color:#c7bcfb;background:rgba(155,139,245,.14)}
+.mon-mark svg{width:20px;height:20px;display:block}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
 .page-head h2{font-size:22px}
 .page-head p{margin:4px 0 0;color:var(--muted);font-size:13px}
@@ -281,9 +288,19 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .gate{position:fixed;inset:0;z-index:75;display:none;align-items:center;justify-content:center;padding:18px;
   background:radial-gradient(700px 420px at 80% -10%,rgba(217,178,95,.12),transparent 60%),#07070b}
 .gate.on{display:flex}
-.gate::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.34;
-  background-image:url(crest-header.webp);background-repeat:no-repeat;
-  background-position:right -24px top -6px;background-size:auto 252px;
+.gate-head{position:relative;z-index:1;display:flex;align-items:center;gap:12px;width:100%;max-width:430px}
+.gate-mark{flex:0 0 auto;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;
+  border:1px solid var(--line2);color:var(--gold2);
+  background:radial-gradient(circle at 30% 20%,rgba(246,223,160,.26),rgba(217,178,95,.06))}
+.gate-mark svg{width:26px;height:26px;display:block}
+.gate-title b{display:block;font-size:20px;font-weight:800;line-height:1.2;
+  background:linear-gradient(180deg,#fff8e6,var(--gold) 60%,var(--gold3));
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.gate-title small{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.gate{flex-direction:column;gap:14px}
+.gate::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.13;
+  background-image:url("data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23d9b25f%22%20stroke-width%3D%220.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6.4%203v5.6a3.1%203.1%200%200%200%206.2%200V3%22%2F%3E%3Cpath%20d%3D%22M9.5%203v18%22%2F%3E%3Cpath%20d%3D%22M17.6%203c1.7%201.5%202.5%203.4%202.5%205.6%200%201.7-.8%202.9-2.5%203.4V21%22%2F%3E%3C%2Fsvg%3E");background-repeat:no-repeat;
+  background-position:right -30px top -18px;background-size:auto 200px;
   -webkit-mask-image:linear-gradient(to bottom,#000 0,#000 96px,rgba(0,0,0,.5) 172px,transparent 246px);
   mask-image:linear-gradient(to bottom,#000 0,#000 96px,rgba(0,0,0,.5) 172px,transparent 246px)}
 .gate-box{position:relative;z-index:1;width:100%;max-width:430px;max-height:92vh;overflow:auto;border-radius:20px;padding:20px;
@@ -439,16 +456,17 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
 <body>
 <header class="top">
   <div class="top-hero">
-    <div class="crest" aria-hidden="true"></div>
+    <div class="crest" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3v5.6a3.1 3.1 0 0 0 6.2 0V3"/><path d="M9.5 3v18"/><path d="M17.6 3c1.7 1.5 2.5 3.4 2.5 5.6 0 1.7-.8 2.9-2.5 3.4V21"/></svg></div>
     <div class="wrap top-in">
       <div class="top-acts">
         <button class="badge who" id="whoChip" onclick="openWho()">دخول</button>
         <button class="badge sync off" id="syncChip" onclick="openSync()"><span class="bfull">اربط الأجهزة</span><span class="bshort">ربط</span></button>
       </div>
       <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3v5.6a3.1 3.1 0 0 0 6.2 0V3"/><path d="M9.5 3v18"/><path d="M17.6 3c1.7 1.5 2.5 3.4 2.5 5.6 0 1.7-.8 2.9-2.5 3.4V21"/></svg></span>
         <div class="brand-txt">
-          <b>نظام مطاعم الفرسان</b>
-          <span>منيو · ترابيزات · أوردر · مطبخ · فاتورة</span>
+          <b>نظام المطاعم</b>
+          <span>إدارة المطاعم والطلبات</span>
         </div>
       </div>
     </div>
@@ -568,7 +586,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
   <section class="view" id="view-team">
     <div class="page-head">
       <div>
-        <h2>الفريق</h2>
+        <h2 class="mon-h"><span class="mon-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2l7 2.6v5.5c0 4.3-2.9 7.6-7 9.1-4.1-1.5-7-4.8-7-9.1V5.8l7-2.6z"/><path d="M8.5 11.4S10.1 9 12 9s3.5 2.4 3.5 2.4-1.6 2.4-3.5 2.4-3.5-2.4-3.5-2.4z"/><circle cx="12" cy="11.4" r="1.05" fill="currentColor" stroke="none"/></svg></span>الفريق</h2>
         <p>كل عامل وسطره: أوردراته، خصوماته، الأصناف اللي شالها، إلغاءاته، ووقت شغله.</p>
       </div>
       <div class="toolbar">
@@ -613,7 +631,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
 </main>
 
 <footer class="site">
-  نظام مطاعم الفرسان — نسخة السيرفر · من وكالة الفرسان للتسويق الإلكتروني · الويتر والمطبخ والكاشير بيتزامنوا لحظيًا.
+  نظام المطاعم — نسخة السيرفر · من وكالة الفرسان للتسويق الإلكتروني · الويتر والمطبخ والكاشير بيتزامنوا لحظيًا.
 </footer>
 
 
@@ -622,6 +640,10 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
 <nav class="bottom" id="bnav"></nav>
 
 <div class="gate" id="gate">
+  <div class="gate-head">
+    <span class="gate-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3v5.6a3.1 3.1 0 0 0 6.2 0V3"/><path d="M9.5 3v18"/><path d="M17.6 3c1.7 1.5 2.5 3.4 2.5 5.6 0 1.7-.8 2.9-2.5 3.4V21"/></svg></span>
+    <span class="gate-title"><b>نظام المطاعم</b><small>إدارة المطاعم والطلبات</small></span>
+  </div>
   <div class="gate-box" id="gateBox"></div>
 </div>
 
@@ -3829,7 +3851,7 @@ function renderGate(){
       <div class="sep"></div>
       <button class="btn ghost" style="width:100%" onclick="authMode='login';renderGate()">رجوع للدخول</button>
       <div class="hint" style="margin-top:10px;text-align:center">حسابك معمول برقم موبايل بس ومفيش عليه إيميل؟ ${
-        waNum ? '<a href="https://wa.me/' + waNum + '?text=' + encodeURIComponent('محتاج أرجّع باسورد حسابي على نظام الفرسان') + '" target="_blank" rel="noopener" style="color:var(--gold2);font-weight:800">كلّمنا واتساب</a> وهنظبطهولك.'
+        waNum ? '<a href="https://wa.me/' + waNum + '?text=' + encodeURIComponent('محتاج أرجّع باسورد حسابي على نظام المطاعم') + '" target="_blank" rel="noopener" style="color:var(--gold2);font-weight:800">كلّمنا واتساب</a> وهنظبطهولك.'
               : 'كلّم صاحب النظام وهو يظبطهولك.'}</div>`;
   } else if(authMode === 'signup'){
     box.innerHTML = `<h3>مطعم جديد</h3>
@@ -4882,7 +4904,7 @@ function printShift(){
     @media print{body{padding:0}}
   </style></head><body>
     <h1>تقرير الشيفت — ${esc(db.settings.name)}</h1>
-    <div class="sub">${esc(dayLabel)} · اتحسب من نظام مطاعم الفرسان</div>
+    <div class="sub">${esc(dayLabel)} · اتحسب من نظام المطاعم</div>
     <div class="kv"><span>مبيعات العمال</span><b>${money(T.totPaid)}</b></div>
     <div class="kv"><span>مبيعات QR</span><b>${money(T.qrAmt)}</b></div>
     <div class="kv"><span>إجمالي المبيعات</span><b>${money(T.totPaid + T.qrAmt)}</b></div>

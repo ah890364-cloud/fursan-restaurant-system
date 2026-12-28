@@ -1,8 +1,8 @@
 {
   "id": "/fursan-restaurant-system/",
-  "name": "نظام الفرسان",
-  "short_name": "Forsan System",
-  "description": "نظام الفرسان (Forsan System) — منيو، ترابيزات، أوردر، شاشة مطبخ، وفاتورة واتساب.",
+  "name": "نظام المطاعم",
+  "short_name": "المطاعم",
+  "description": "نظام المطاعم: منيو وأسعار، ترابيزات، أوردرات، شاشة مطبخ، فاتورة واتساب، وتقارير.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",
