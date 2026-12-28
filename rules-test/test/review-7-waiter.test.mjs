@@ -55,12 +55,15 @@ describe('١) حدود الويتر', () => {
     await assertSucceeds(updateDoc(doc(h.as('wait-1'), `restaurants/${RID}/orders/o-w`), { items: added }));
   });
 
-  it('الكاشير لسه بيقدر يمسح سطر — بس بتسجيل', async () => {
+  it('المدير بيشيل عن طريق voids بس — السطور مابتتلمسش', async () => {
     await h.seed(`restaurants/${RID}/orders/o-w`, order());
     await assertFails(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-w`), { items: [items[0]] }));
-    await assertSucceeds(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-w`), {
-      items: [items[0]],
-      removed: [{ name: 'بيبسي', price: 15, qty: 2, amount: 30, by: 'كاشير', at: Date.now(), reason: 'طلب غلط' }]
+    /* الكاشير مايلمسش voids — بيبعت طلب موافقة للمدير */
+    await assertFails(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-w`), {
+      voids: [{ lineIndex: 1, qty: 2, by: 'كاشير', at: Date.now(), reason: 'طلب غلط' }]
+    }));
+    await assertSucceeds(updateDoc(doc(h.as('mgr-1'), `restaurants/${RID}/orders/o-w`), {
+      voids: [{ lineIndex: 1, qty: 2, by: 'مدير', at: Date.now(), reason: 'طلب غلط' }]
     }));
   });
 });

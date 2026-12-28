@@ -62,26 +62,28 @@ describe('الكاشير مايغيّرش سعر سطر موجود', () => {
     }));
   });
 
-  it('المسح الكامل بتسجيل لسه شغال', async () => {
+  it('الشيل بقى في voids — الكاشير ممنوع، المدير مسموح', async () => {
     await h.seed(`restaurants/${RID}/orders/o-s`, order());
-    await assertSucceeds(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-s`), {
-      items: [items[0]], removed: [rmEntry]
+    await assertFails(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-s`), {
+      voids: [{ lineIndex: 1, qty: 1, by: 'كاشير', at: Date.now(), reason: 'واحد رجع' }]
+    }));
+    await assertSucceeds(updateDoc(doc(h.as('mgr-1'), `restaurants/${RID}/orders/o-s`), {
+      voids: [{ lineIndex: 1, qty: 1, by: 'مدير', at: Date.now(), reason: 'واحد رجع' }]
     }));
   });
 
-  it('المسح الجزئي (تقليل كمية) بتسجيل لسه شغال', async () => {
+  it('مسح سطر من items مرفوض حتى مع voids', async () => {
     await h.seed(`restaurants/${RID}/orders/o-s`, order());
-    await assertSucceeds(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-s`), {
-      items: [items[0], { id: 'm2', name: 'بيبسي', price: 15, qty: 1 }],
-      removed: [{ name: 'بيبسي', price: 15, qty: 1, amount: 15, by: 'كاشير', at: Date.now(), reason: 'واحد رجع' }]
+    await assertFails(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-s`), {
+      items: [items[0]], voids: [{ lineIndex: 1, qty: 2, by: 'كاشير', at: Date.now(), reason: 'شيل' }]
     }));
   });
 
-  it('الحد المعروف: المسح الجزئي + تغيير سعر سطر تاني (نفس عدد السطور) — موثّق في SECURITY-NOTES', async () => {
+  it('تغيير أي سعر مع voids مرفوض', async () => {
     await h.seed(`restaurants/${RID}/orders/o-s`, order());
-    await assertSucceeds(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-s`), {
-      items: [{ id: 'm1', name: 'برجر', price: 1, qty: 1 }, { id: 'm2', name: 'بيبسي', price: 15, qty: 1 }],
-      removed: [{ name: 'بيبسي', price: 15, qty: 1, amount: 15, by: 'كاشير', at: Date.now(), reason: 'واحد رجع' }]
+    await assertFails(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-s`), {
+      items: [{ id: 'm1', name: 'برجر', price: 1, qty: 1 }, items[1]],
+      voids: [{ lineIndex: 1, qty: 1, by: 'كاشير', at: Date.now(), reason: 'شيل' }]
     }));
   });
 });
