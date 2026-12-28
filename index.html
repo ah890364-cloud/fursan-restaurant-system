@@ -3287,6 +3287,13 @@ function trialGuard(){
   }
   return false;
 }
+/* رقم الفاتورة: أكبر رقم موجود + 1، مش العدّاد المحلي اللي كان بيرجع لورا بعد كل مزامنة */
+function nextOrderCode(){
+  const maxCode = db.orders.reduce((m,o)=>Math.max(m, Number(o.code)||0), 0);
+  const base = Math.max(Number(db.settings.counter)||0, maxCode+1, 1001);
+  db.settings.counter = base+1;
+  return String(base);
+}
 function sendToKitchen(){
   if(trialGuard()) return;
   const c = state.cart;
@@ -3302,7 +3309,7 @@ function sendToKitchen(){
     state.invOrder = open.id;
   } else {
     const id = uid('o');
-    db.orders.push({id, code:String(db.settings.counter++), tableId:c.tableId, status:'new',
+    db.orders.push({id, code:nextOrderCode(), tableId:c.tableId, status:'new',
       createdAt:Date.now(), sentAt:Date.now(), items:c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
       note: (($('#orderNote')?.value ?? state.cart.note) || '').trim(),
       staffId: session ? session.id : null, staffName: session ? session.name : null, staffRole: session ? session.role : null});
@@ -3414,7 +3421,7 @@ function sendExt(){
   if(c.type === 'delivery' && addr.length < 5){ toast('اكتب عنوان التوصيل'); return; }
   const fee = c.type === 'delivery' ? Math.max(0, Number(($('#exFee')?.value || c.fee) || 0)) : 0;
   const o = {
-    id: uid('o'), code: String(db.settings.counter++), tableId: null,
+    id: uid('o'), code: nextOrderCode(), tableId: null,
     type: c.type, status: 'new', createdAt: Date.now(), sentAt: Date.now(),
     items: c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
     note: (($('#exNote')?.value || c.note || '')).trim(),
@@ -4567,7 +4574,7 @@ function renderTeam(){
   const shiftRows = T.shifts.length ? T.shifts.map(s => {
     const end = s.endedAt || Date.now();
     const inWin = o => { const t = o.paidAt || o.createdAt || 0; return t >= s.startedAt && t <= end; };
-    const os = db.orders.filter(inWin);
+    const os = db.orders.filter(o => inWin(o) && (!s.staffId || o.staffId === s.staffId));
     const paid = os.filter(o => o.status === 'paid');
     const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
     const cashIn = paid.filter(o => (o.payMethod || 'cash') === 'cash').reduce((a,o) => a + orderMoney(o), 0);
@@ -5244,6 +5251,9 @@ function setSync(st){
   if(st === 'online'){
     chip.className = 'badge sync on';
     chip.innerHTML = `<span class="dotlive"></span><span class="bfull">متصل · <bdi>${esc(cloud.code)}</bdi></span><span class="bshort"><bdi>${esc(cloud.code)}</bdi></span>`;
+  } else if(st === 'denied'){
+    chip.className = 'badge sync off';
+    chip.innerHTML = '<span class="bfull">السيرفر رافض — راجع الاشتراك</span><span class="bshort">مرفوض</span>';
   } else if(st === 'connecting'){
     chip.className = 'badge sync wait';
     chip.innerHTML = '<span class="bfull">بيتصل…</span><span class="bshort">…</span>';
@@ -5318,7 +5328,15 @@ async function connectCloud(){
           db.cats = Array.isArray(d.cats) && d.cats.length ? d.cats : db.cats;
           db.menu = d.menu;
           db.tables = Array.isArray(d.tables) && d.tables.length ? d.tables : db.tables;
-          db.settings = d.settings || db.settings;
+          const _srv = d.settings || {};
+          const _loc = db.settings || {};
+          db.settings = Object.assign({}, _loc, _srv);
+          db.settings.counter = Math.max(Number(_srv.counter)||0, Number(_loc.counter)||0);
+          const _cc = [], _seen = {};
+          (Array.isArray(_loc.cashChecks)?_loc.cashChecks:[]).concat(Array.isArray(_srv.cashChecks)?_srv.cashChecks:[]).forEach(c=>{
+            if(c && c.id && !_seen[c.id]){ _seen[c.id]=1; _cc.push(c); }
+          });
+          db.settings.cashChecks = _cc;
           cloud.usage = d.usage || null;
           cloud.trial = !!(d.sub && d.sub.trial);
           cloud.lastMeta = metaKey();
@@ -5327,7 +5345,7 @@ async function connectCloud(){
       }
       setSync('online');
       cloudPush();
-    }, e => { console.warn('meta', e); setSync('offline'); });
+    }, e => { console.warn('meta', e); setSync((e && e.code === 'permission-denied') ? 'denied' : 'offline'); });
 
     const colRef = fsMod.collection(F, 'restaurants', code, 'orders');
     fsMod.onSnapshot(colRef, snap => {
@@ -5358,14 +5376,14 @@ async function connectCloud(){
       const fresh = db.orders.filter(o => o.source === 'qr' && !o.code);
       if(fresh.length){
         fresh.forEach(o => {
-          o.code = String(db.settings.counter++);
+          o.code = nextOrderCode();
           cloud.lastOrders[o.id] = stable(o);
           fsMod.setDoc(fsMod.doc(F, 'restaurants', code, 'orders', o.id), o).catch(()=>{});
         });
         saveLocal();
       }
       saveLocal(); refresh(); setSync('online');
-    }, e => { console.warn('orders', e); setSync('offline'); });
+    }, e => { console.warn('orders', e); setSync((e && e.code === 'permission-denied') ? 'denied' : 'offline'); });
   }catch(e){
     console.warn('connect', e);
     setSync('offline');
