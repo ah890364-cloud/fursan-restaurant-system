@@ -164,22 +164,33 @@ service cloud.firestore {
       let newV = request.resource.data.get(k, []);
       return oldV is list && newV is list && newV.size() >= oldV.size() && newV.hasAll(oldV);
     }
-    // مسح سطر لازم يتسجل في removed (أو يكون تسعير طلب QR، أو إضافة صنف).
+    // مسح سطر لازم يتسجل في removed — مفيش استثناء.
     function removalLogged() {
       return !('items' in request.resource.data.diff(resource.data).affectedKeys())
         || request.resource.data.get('items', []).size() > resource.data.get('items', []).size()
-        || request.resource.data.get('removed', []).size() > resource.data.get('removed', []).size()
-        || request.resource.data.get('pricedAt', 0) != resource.data.get('pricedAt', 0);
+        || request.resource.data.get('removed', []).size() > resource.data.get('removed', []).size();
+    }
+    // التسعير بيتحدد مرة واحدة بس، وبعد كده مقفول — مفيش تغيير pricedAt بعدها.
+    function pricedOnce() {
+      let oldP = resource.data.get('pricedAt', 0);
+      return oldP == 0 || request.resource.data.get('pricedAt', 0) == oldP;
+    }
+    // أول تسعير لطلب QR: نفس عدد السطور + pricedAt بيتحط لأول مرة.
+    function firstPricing() {
+      return resource.data.get('pricedAt', 0) == 0
+        && request.resource.data.get('pricedAt', 0) != 0
+        && request.resource.data.get('items', []).size() == resource.data.get('items', []).size();
     }
     function staffUpdateOk() {
       let r = myRole();
       return kindLocked()
         && (r in ['owner', 'manager']
-            || (r == 'cashier' && codeLocked() && canceledFrozen() && removalLogged()
+            || (r == 'cashier' && codeLocked() && canceledFrozen() && pricedOnce()
+                && (removalLogged() || firstPricing())
                 && appendOnly('removed') && appendOnly('discountLog')
                 && appendOnly('payments') && appendOnly('refunds'))
             || (r == 'waiter' && waiterSafe() && waiterStatusOk() && waiterItemsOk()
-                && codeLocked() && canceledFrozen()
+                && codeLocked() && canceledFrozen() && pricedOnce()
                 && appendOnly('removed') && appendOnly('discountLog'))
             || (r == 'kitchen' && kitchenFieldsOnly()));
     }
