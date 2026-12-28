@@ -22,7 +22,7 @@
       { label: 'فودافون كاش / إنستاباي', number: '01228795861', wa: '20101228795861' },
       { label: 'فودافون كاش / إنستاباي', number: '01021332453', wa: '201021332453' }
     ],
-    trialDays: 7,
+    trialDays: 5,
     plans: [
       { id: 'm1', label: 'شهر', months: 1, price: 500 },
       { id: 'm3', label: '٣ شهور', months: 3, price: 1350 },
