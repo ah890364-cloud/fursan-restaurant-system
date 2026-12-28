@@ -344,7 +344,7 @@
       '<img class="fsl-crest" src="crest-header.webp" alt="">' +
       '<div class="fsl-kicker">الفـرسـان</div>' +
       '<h2 class="fsl-title">الحساب متوقف</h2>' +
-      '<p class="fsl-lead">الحساب متوقف، برجاء الاشتراك لتفعيل الخدمة.</p>' +
+      '<p class="fsl-lead">برجاء الاشتراك لتفعيل الخدمة.</p>' +
       (state.code ? '<div class="fsl-code">كود الحساب: <b dir="ltr">' + esc(state.code) + '</b></div>' : '') +
       '<button class="fsl-btn out" id="fslOut">تسجيل الخروج</button>' +
       '</div>';
@@ -359,7 +359,7 @@
     var stopped = state.status === 'stopped';
     var title = stopped ? 'الاشتراك موقوف' : 'اشتراكك خلص';
     var lead = stopped
-      ? 'اشتراك «' + (state.name || 'النشاط') + '» متوقف. جدّد الباقة أو فعّل كود عشان ترجع تستخدم النظام.'
+      ? 'جدّد الباقة أو فعّل كود عشان ترجع تستخدم «' + (state.name || 'النشاط') + '».'
       : 'آخر يوم في اشتراك «' + (state.name || 'النشاط') + '» كان ' + fmtDate(state.sub && state.sub.end) + '.';
     var plan = planById(state.planId);
     var plansHtml = CFG.plans.map(function (p) {
