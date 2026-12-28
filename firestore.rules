@@ -113,7 +113,8 @@ service cloud.firestore {
             && !('ownerUid' in resource.data)
             && request.resource.data.ownerUid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid']));
-      allow delete: if false;
+      /* لوحة المالك بس تقدر تحذف حساب */
+      allow delete: if isAdmin();
 
       // الطلبات: الأعضاء بس + طلبات المنيو بالـ QR من الزوار (إنشاء بس)
       match /orders/{oid} {
@@ -138,7 +139,8 @@ service cloud.firestore {
 
     // عضوية المستخدم في مطعم واحد
     match /members/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid));
+      /* المالك بيقرا الأعضاء عشان يشوف إيميل كل عميل في اللوحة */
+      allow read: if isAdmin() || (signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid)));
       allow create: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.uid == uid
@@ -156,7 +158,7 @@ service cloud.firestore {
       allow update: if signedIn() && isOwnerOf(resource.data.rid)
         && request.resource.data.rid == resource.data.rid
         && request.resource.data.uid == resource.data.uid;
-      allow delete: if signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid));
+      allow delete: if isAdmin() || (signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid)));
     }
 
     // دعوات الفريق: التوكن هو السر، والإيميل هو القفل
