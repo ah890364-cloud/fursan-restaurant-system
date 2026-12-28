@@ -7,7 +7,7 @@ const CLINIC = 'CLN-TEST';
 const DAY = 86400000;
 
 let env;
-const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
 
 function anon() {
   return env.authenticatedContext('guest-' + Math.random().toString(36).slice(2), {
