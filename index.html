@@ -3504,7 +3504,7 @@ function renderInvoiceView(){
   if(!state.invOrder && list.length) state.invOrder = list[0].id;
   $('#invOrder').innerHTML = list.length ? list.map(o=>{
     const t = db.tables.find(x=>x.id===o.tableId);
-    const st = {new:'جديد', prep:'في المطبخ', ready:'جاهز', served:'تم التسليم', paid:'مدفوعة'}[o.status]||o.status;
+    const st = {new:'جديد', prep:'في المطبخ', ready:'جاهز', served:'تم التسليم', paid:'مدفوعة', canceled:'ملغية'}[o.status]||o.status;
     return `<option value="${o.id}" ${state.invOrder===o.id?'selected':''}>#${o.code} — ${esc(whereLabel(o))} — ${st}</option>`;
   }).join('') : `<option value="">مفيش أوردرات</option>`;
   const o = db.orders.find(x=>x.id===state.invOrder);
