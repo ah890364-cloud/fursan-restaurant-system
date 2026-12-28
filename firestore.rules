@@ -116,7 +116,8 @@ service cloud.firestore {
     // المطبخ/التمريض بيغيّروا حالة الطلب بس — مش فلوس ولا بيانات مريض ولا ملاحظات.
     function kitchenFieldsOnly() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly(['status', 'prepAt', 'readyAt', 'servedAt', 'arrivedAt', 'inAt', 'updatedAt']);
+        .hasOnly(['status', 'prepAt', 'readyAt', 'servedAt', 'servedBy', 'servedById',
+                  'arrivedAt', 'inAt', 'kitchenStarted', 'updatedAt']);
     }
     // نوع السجل (فاتورة/موعد/مريض/أوردر) مقفول بعد الإنشاء — محدش يحوّل فاتورة لموعد وينمسح.
     function kindLocked() {
