@@ -3814,7 +3814,7 @@ function renderGate(){
       <p>انت داخل على مطعم بدعوة. اعمل حسابك بنفس الإيميل اللي اتبعتت عليه الدعوة.</p>
       <div class="field"><label>الاسم</label><input id="gName" placeholder="اسمك" autocomplete="off"></div>
       <div class="field"><label>الإيميل</label><input id="gEmail" type="email" inputmode="email" dir="ltr" style="text-align:start" autocomplete="email"></div>
-      <div class="field"><label>الباسورد (٦ حروف على الأقل)</label><input id="gPass" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>الباسورد (٦ حروف على الأقل)</label><input id="gPass" name="new-password" type="password" autocomplete="new-password"></div>
       <div class="gerr" id="gErr"></div>
       <button class="btn gold" style="width:100%" onclick="doJoinSignup()">إنشاء الحساب والانضمام</button>
       <div class="sep"></div>
@@ -3839,7 +3839,7 @@ function renderGate(){
       <div class="field"><label>الإيميل</label><input id="gEmail" type="email" inputmode="email" dir="ltr" style="text-align:start" autocomplete="email"></div>
       <div class="hint" style="margin:-4px 0 12px">لو نسيت الكود، هيرجع على الإيميل ده.</div>
       <div class="field"><label>رقم الموبايل</label><input id="gPhone" inputmode="tel" dir="ltr" style="text-align:start" placeholder="01xxxxxxxxx"></div>
-      <div class="field"><label>الباسورد (٦ حروف على الأقل)</label><input id="gPass" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>الباسورد (٦ حروف على الأقل)</label><input id="gPass" name="new-password" type="password" autocomplete="new-password"></div>
       <div class="field"><label>عندك كود مطعم قديم؟ (اختياري)</label><input id="gRestCode" placeholder="FRS-XXXX" dir="ltr" style="text-align:start;text-transform:uppercase"></div>
       <div class="gerr" id="gErr"></div>
       <button class="btn gold" style="width:100%" onclick="doSignup()">إنشاء الحساب</button>
@@ -3848,14 +3848,16 @@ function renderGate(){
   } else {
     box.innerHTML = `<h3>تسجيل الدخول</h3>
       <p>ادخل بإيميلك وباسوردك. كل مطعم على حسابه، وكل عامل بيدخل بحسابه ودوره.</p>
-      <div class="field"><label>الإيميل أو رقم الموبايل</label><input id="gEmail" inputmode="email" dir="ltr" style="text-align:start" autocomplete="username"></div>
-      <div class="field"><label>الباسورد أو الكود السري</label><input id="gPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
+      <form id="gateForm" method="post" action="#" autocomplete="on" novalidate onsubmit="event.preventDefault();doLogin();">
+      <div class="field"><label for="gEmail">الإيميل أو رقم الموبايل</label><input id="gEmail" name="username" inputmode="email" dir="ltr" style="text-align:start" autocomplete="username"></div>
+      <div class="field"><label for="gPass">الباسورد أو الكود السري</label><input id="gPass" name="password" type="password" autocomplete="current-password"></div>
       <div class="gerr" id="gErr"></div>
-      <button class="btn gold" style="width:100%" onclick="doLogin()">دخول</button>
+      <button class="btn gold" style="width:100%" type="submit">دخول</button>
       <div class="sep"></div>
-      <button class="btn gold" style="width:100%" onclick="location.href='https://ah890364-cloud.github.io/fursan/'">جرّب ٧٠ أوردر مجانًا</button>
-      <button class="btn ghost" style="width:100%;margin-top:8px" onclick="authMode='signup';renderGate()">مطعم جديد — اعمل حساب</button>
-      <button class="btn ghost" style="width:100%;margin-top:8px" onclick="openForgot()">نسيت الباسورد؟</button>
+      <button class="btn gold" style="width:100%" type="button" onclick="location.href='https://ah890364-cloud.github.io/fursan/'">جرّب ٧٠ أوردر مجانًا</button>
+      <button class="btn ghost" style="width:100%;margin-top:8px" type="button" onclick="authMode='signup';renderGate()">مطعم جديد — اعمل حساب</button>
+      <button class="btn ghost" style="width:100%;margin-top:8px" type="button" onclick="openForgot()">نسيت الباسورد؟</button>
+      </form>
       <div class="hint" style="margin-top:10px;text-align:center">معاك دعوة من مطعم؟ افتح لينك الدعوة اللي وصللك.</div>`;
   }
   box.dataset.mode = joinToken ? 'join' : authMode;
