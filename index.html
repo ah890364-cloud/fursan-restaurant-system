@@ -3048,6 +3048,21 @@ function orderTotal(o){
   const disc = Math.min(sub + svc + fee, Math.max(0, Number(o.discount && o.discount.amount) || 0));
   return {sub, svc, fee, disc, total: sub + svc + fee - disc};
 }
+/* طلب QR بيوصل من غير أسعار: السعر بيتاخد من منيو المطعم نفسه هنا،
+   والكمية بتتقفل بين ١ و٩٩، وأي صنف مش في المنيو بيتسجل بسعر صفر ويتعلّم. */
+function priceQrOrder(o){
+  const menu = Array.isArray(db.menu) ? db.menu : [];
+  o.items = (Array.isArray(o.items) ? o.items : []).map(function(i){
+    const m = menu.find(function(x){ return x.id === i.id; })
+           || menu.find(function(x){ return x.name && x.name === i.name; });
+    const qty = Math.max(1, Math.min(99, Math.floor(Number(i.qty) || 1)));
+    const notes = String(i.notes || '').slice(0, 120);
+    return m
+      ? {id: m.id, name: m.name, price: Number(m.price) || 0, qty: qty, notes: notes}
+      : {id: String(i.id || ''), name: 'صنف مش في المنيو', price: 0, qty: qty, notes: notes, unknown: true};
+  });
+  o.pricedAt = Date.now();
+}
 function esc(s){ return String(s==null?'':s).replace(/[&<>"'\x60]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','\x60':'&#96;'}[c])); }
 
 /* ---------- تسجيل الحركات: مين عمل إيه وامتى ---------- */
@@ -5389,14 +5404,15 @@ async function sendCustOrder(){
   if(!CM.cart.length){ CM.step = 'menu'; renderCust(); return; }
   CM.err = ''; CM.busy = true; renderCust();
   const id = 'qr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  /* الطلب بيطلع من غير أي فلوس: لا سعر ولا إجمالي ولا رقم فاتورة.
+     السعر بيتحسب من منيو المطعم نفسه وقت ما الطلب يوصل، فالزائر مش قادر يلعب في الفاتورة. */
   const order = {
-    id, code: '', tableId: CM.table || null,
+    tableId: CM.table || null,
     type: CM.table ? 'dine' : 'takeaway', status: 'new',
     createdAt: Date.now(), sentAt: Date.now(),
-    items: CM.cart.map(i => ({name: i.name, price: i.price, qty: i.qty, notes: ''})),
+    items: CM.cart.map(i => ({id: i.id, qty: i.qty})),
     note, customer: {name, phone, address: ''},
-    deliveryFee: 0, source: 'qr', rid: CM.rid,
-    staffId: null, staffName: 'العميل (QR)'
+    source: 'qr', rid: CM.rid
   };
   try{
     const m = await custAuth();
@@ -5571,6 +5587,7 @@ async function connectCloud(){
       if(fresh.length){
         fresh.forEach(o => {
           o.code = nextOrderCode();
+          priceQrOrder(o);
           cloud.lastOrders[o.id] = stable(o);
           fsMod.setDoc(fsMod.doc(F, 'restaurants', code, 'orders', o.id), o).catch(()=>{});
         });
