@@ -158,6 +158,12 @@ service cloud.firestore {
       return !('items' in request.resource.data.diff(resource.data).affectedKeys())
         || request.resource.data.get('items', []).hasAll(resource.data.get('items', []));
     }
+    // سجلات إضافة بس: مفيش حذف ولا تعديل لسطر قديم (removed / discountLog / payments / refunds).
+    function appendOnly(k) {
+      let oldV = resource.data.get(k, []);
+      let newV = request.resource.data.get(k, []);
+      return oldV is list && newV is list && newV.size() >= oldV.size() && newV.hasAll(oldV);
+    }
     // مسح سطر لازم يتسجل في removed (أو يكون تسعير طلب QR، أو إضافة صنف).
     function removalLogged() {
       return !('items' in request.resource.data.diff(resource.data).affectedKeys())
@@ -169,9 +175,12 @@ service cloud.firestore {
       let r = myRole();
       return kindLocked()
         && (r in ['owner', 'manager']
-            || (r == 'cashier' && codeLocked() && canceledFrozen() && removalLogged())
+            || (r == 'cashier' && codeLocked() && canceledFrozen() && removalLogged()
+                && appendOnly('removed') && appendOnly('discountLog')
+                && appendOnly('payments') && appendOnly('refunds'))
             || (r == 'waiter' && waiterSafe() && waiterStatusOk() && waiterItemsOk()
-                && codeLocked() && canceledFrozen())
+                && codeLocked() && canceledFrozen()
+                && appendOnly('removed') && appendOnly('discountLog'))
             || (r == 'kitchen' && kitchenFieldsOnly()));
     }
     // عدّاد الاستخدام: بيزيد واحد بس مع كل سجل جديد، ومفيش لعب في السقف.
