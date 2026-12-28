@@ -13,8 +13,8 @@
     "minimal-ui"
   ],
   "orientation": "any",
-  "background_color": "#0b0b0d",
-  "theme_color": "#0b0b0d",
+  "background_color": "#07070b",
+  "theme_color": "#07070b",
   "categories": [
     "business",
     "food",
