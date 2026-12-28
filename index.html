@@ -318,8 +318,8 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .teamrow .fig small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
 .mini{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px;max-width:560px}
 @media(min-width:900px){.mini{grid-template-columns:repeat(3,1fr)}}
-.mini span{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:9px;padding:5px 8px;background:rgba(255,255,255,.02)}
-.mini span b{color:var(--txt);font-weight:800;font-size:11.5px}
+.mini span{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:9px;padding:5px 8px;background:rgba(255,255,255,.02);white-space:nowrap;overflow:hidden}
+.mini span b{color:var(--txt);font-weight:800;font-size:11.5px;white-space:nowrap;flex:0 0 auto}
 .loss{border-color:rgba(224,101,92,.35)!important;background:linear-gradient(180deg,rgba(224,101,92,.07),rgba(224,101,92,.01))!important}
 .loss h3{color:#ffb4ae}
 .evrow{display:flex;gap:9px;align-items:flex-start;padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.07);font-size:13px}
@@ -4259,7 +4259,7 @@ function renderTeam(){
           <span>أوردرات <b>${r.orders}</b></span>
           <span>مبيعات <b>${money(r.sales)}</b></span>
           <span>خصومات <b>${money(r.discAmt)}</b>${r.discN ? ' (' + r.discN + ')' : ''}</span>
-          <span>أصناف مشالة <b>${r.remN} · ${money(r.remAmt)}</b></span>
+          <span>مشال <b>${r.remN} · ${money(r.remAmt)}</b></span>
           <span>إلغاءات <b>${r.cancN} · ${money(r.cancAmt)}</b></span>
           <span>ضياع <b>${risk}</b></span>
         </div>
@@ -4302,7 +4302,7 @@ function renderTeam(){
         <small>${hhmm(s.startedAt)} — ${s.endedAt ? hhmm(s.endedAt) : 'دلوقتي'} · ${durTxt(end - s.startedAt)} · ${paid.length} فاتورة${s.closedBy ? ' · قفله ' + esc(s.closedBy) : ''}</small>
         <div class="mini">
           <span>مبيعات <b>${money(sales)}</b></span>
-          <span>كاش في الدرج <b>${money(cashIn)}</b></span>
+          <span>كاش <b>${money(cashIn)}</b></span>
           <span>خصومات <b>${money(disc)}</b></span>
           <span>إلغاءات <b>${canc.length} · ${money(cancAmt)}</b></span>
         </div>
