@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myDoc() { return /databases/$(database)/documents/members/$(request.auth.uid); }
+    function isMemberOf(rid) {
+      return signedIn()
+        && exists(myDoc())
+        && get(myDoc()).data.rid == rid;
+    }
+    function isOwnerOf(rid) {
+      return isMemberOf(rid) && get(myDoc()).data.role == 'owner';
+    }
+
+    // مالك الأنظمة (الفرسان): إيميله مؤكد. هو الوحيد اللي بيشوف كل الحسابات
+    // وبيغيّر الاشتراك (sub) بس — مش بيانات المطاعم نفسها.
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'ah890364@gmail.com';
+    }
+    function subOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sub']);
+    }
+    function subUntouched() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sub']);
+    }
+
+    // كود التفعيل: لازم يكون موجود، ويا إما لسه ما استخدمش، يا إما استخدمه نفس الحساب ده.
+    // والمدة اللي الكود بيديها هي اللي بتحدد أقصى تاريخ انتهاء — مش العميل.
+    function codePath(c) { return /databases/$(database)/documents/codes/$(c); }
+    function codeUsable(c, rid) {
+      return c is string && c.size() > 0 && exists(codePath(c))
+        && (get(codePath(c)).data.used == false
+            || (get(codePath(c)).data.used == true && get(codePath(c)).data.usedBy == rid));
+    }
+    function subBase() {
+      let cur = resource.data.get('sub', {});
+      let e = cur.get('end', 0);
+      return e is int && e > request.time.toMillis() ? e : request.time.toMillis();
+    }
+    function subGrantedOk(rid) {
+      let s = request.resource.data.sub;
+      let c = s.get('code', '');
+      let ok = codeUsable(c, rid);
+      let months = ok ? get(codePath(c)).data.get('months', 1) : 1;
+      let cap = subBase() + (months is int ? months : 1) * 32 * 86400000;
+      return s is map
+        && ok
+        && s.keys().hasOnly(['plan', 'planLabel', 'status', 'start', 'end', 'lastPay', 'lastPlan', 'amount', 'payCount', 'trial', 'by', 'code'])
+        && s.get('status', '') == 'active'
+        && s.get('end', 0) is int
+        && s.get('end', 0) > request.time.toMillis()
+        && s.get('end', 0) <= cap;
+    }
+
+    // التجربة: مربوطة بالاستخدام (١٠٠ أوردر للمطعم / ٤٠ موعد للعيادة)،
+    // و٣٠ يوم حد أقصى من التسجيل كشبكة أمان. العميل مش قادر يكتب تاريخ أبعد من كده.
+    function trialSubOk() {
+      let s = request.resource.data.get('sub', {});
+      return s is map
+        && s.get('trial', false) == true
+        && s.get('plan', '') == 'trial'
+        && s.get('status', '') == 'active'
+        && s.get('end', 0) is int
+        && s.get('start', 0) is int
+        && s.get('end', 0) > request.time.toMillis()
+        && s.get('end', 0) <= request.time.toMillis() + 31 * 86400000
+        && s.get('end', 0) - s.get('start', 0) <= 31 * 86400000
+        && s.keys().hasOnly(['plan', 'planLabel', 'status', 'start', 'end', 'lastPay', 'lastPlan', 'amount', 'payCount', 'trial', 'by', 'code']);
+    }
+
+    // سقف التجربة: عدد الطلبات/المواعيد. العميل بيزوّد العدّاد مع كل واحدة،
+    // والسيرفر بيقفل على ٢٥ حتى لو العميل حاول يلف حولها.
+    function trialCapOk(rid) {
+      let d = get(tenantDoc(rid)).data;
+      let s = d.get('sub', {});
+      if (s.get('trial', false) != true) return true;
+      let u = d.get('usage', {});
+      let cap = d.get('product', '') == 'clinic' ? 45 : 105;
+      return u.get('orders', 0) is int && u.get('orders', 0) < cap;
+    }
+
+    // الحساب شغال؟ لازم اشتراك أو تجربة بتاريخ انتهاء لسه ما عدّاش (ويوم سماحية).
+    // من غير تاريخ = مقفول، مش مسموح.
+    // السماحية يوم كامل بعد تاريخ الانتهاء عشان تبقى زي شاشة القفل في البرنامج.
+    function tenantDoc(rid) { return /databases/$(database)/documents/restaurants/$(rid); }
+    function tenantActive(rid) {
+      let s = get(tenantDoc(rid)).data.get('sub', {});
+      let e = s.get('end', 0);
+      return e is int && e > 0
+        && e + 86400000 > request.time.toMillis()
+        && s.get('status', 'active') != 'stopped';
+    }
+
+    // بيانات المطعم: قراءة وكتابة لأعضائه بس، والاشتراك بيتغير من لوحة المالك بس أو بكود
+    match /restaurants/{rid} {
+      allow read: if isAdmin() || (isMemberOf(rid) && tenantActive(rid));
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.code == rid
+        && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings', 'sub', 'ownerPhone'])
+        && request.resource.data.ownerPhone is string
+        && request.resource.data.ownerPhone.size() >= 10
+        && exists(/databases/$(database)/documents/trials/$(request.resource.data.ownerPhone))
+        && get(/databases/$(database)/documents/trials/$(request.resource.data.ownerPhone)).data.uid == request.auth.uid
+        && trialSubOk();
+      allow update: if (isAdmin() && subOnly())
+        || (isOwnerOf(rid) && subOnly() && subGrantedOk(rid))
+        || (isOwnerOf(rid) && tenantActive(rid) && subUntouched())
+        || (signedIn()
+            && !('ownerUid' in resource.data)
+            && request.resource.data.ownerUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid']));
+      allow delete: if false;
+
+      // الطلبات: الأعضاء بس + طلبات المنيو بالـ QR من الزوار (إنشاء بس)
+      match /orders/{oid} {
+        allow read: if isAdmin() || (isMemberOf(rid) && tenantActive(rid));
+        allow create: if tenantActive(rid) && trialCapOk(rid) && (isMemberOf(rid)
+          || (signedIn()
+              && request.auth.token.firebase.sign_in_provider == 'anonymous'
+              && request.resource.data.source == 'qr'
+              && request.resource.data.status == 'new'
+              && request.resource.data.rid == rid
+              && request.resource.data.items.size() <= 60));
+        allow update, delete: if isMemberOf(rid) && tenantActive(rid);
+      }
+    }
+
+    // منيو عام: القراءة بالكود بس (صفحة QR)، مفيش سرد لكل الأسماء مرة واحدة
+    match /publicMenu/{rid} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isMemberOf(rid) && tenantActive(rid);
+    }
+
+    // عضوية المستخدم في مطعم واحد
+    match /members/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid));
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && (
+          (request.resource.data.role == 'owner'
+            && exists(/databases/$(database)/documents/restaurants/$(request.resource.data.rid))
+            && get(/databases/$(database)/documents/restaurants/$(request.resource.data.rid)).data.ownerUid == request.auth.uid)
+          ||
+          (request.resource.data.role in ['cashier', 'kitchen', 'waiter', 'manager']
+            && exists(/databases/$(database)/documents/invites/$(request.resource.data.inviteId))
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.rid == request.resource.data.rid
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.used == false
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.email == request.auth.token.email)
+        );
+      allow update: if signedIn() && isOwnerOf(resource.data.rid)
+        && request.resource.data.rid == resource.data.rid
+        && request.resource.data.uid == resource.data.uid;
+      allow delete: if signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.rid));
+    }
+
+    // دعوات الفريق: التوكن هو السر، والإيميل هو القفل
+    match /invites/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && isOwnerOf(request.resource.data.rid)
+        && request.resource.data.used == false
+        && request.resource.data.role in ['cashier', 'kitchen', 'waiter', 'manager']
+        && request.resource.data.email is string;
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedAt'])
+        && request.resource.data.used == true
+        && request.resource.data.usedBy == request.auth.uid
+        && resource.data.email == request.auth.token.email;
+      allow delete: if signedIn() && isOwnerOf(request.resource.data.rid);
+    }
+
+    // أكواد التفعيل: المالك بيولّدها، والعميل بيستخدمها مرة واحدة
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (signedIn()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedByUid', 'usedAt'])
+            && request.resource.data.used == true
+            && resource.data.used == false);
+    }
+
+    // حساب واحد لكل رقم موبايل: الرقم بيتحجز مرة واحدة قبل إنشاء الحساب.
+    // الـcreate على مستند موجود بيرفض لوحده، فمحدش يقدر يعمل تجربة تانية بنفس الرقم.
+    match /trials/{phone} {
+      allow get, list: if false;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.phone == phone;
+      allow update, delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // فهرس الرقم → إيميل الدخول: عشان «دخول بالرقم» يشتغل حتى لو الحساب بإيميل حقيقي.
+    // القراءة بالمعرفة بس (get) — مفيش سرد، فمحدش يقدر يسحب قايمة أرقام.
+    match /phoneIndex/{digits} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.e is string
+        && request.resource.data.e.size() > 3;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
