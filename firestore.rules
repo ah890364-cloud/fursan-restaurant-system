@@ -118,8 +118,12 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys()
         .hasOnly(['status', 'prepAt', 'readyAt', 'servedAt', 'arrivedAt', 'inAt', 'updatedAt']);
     }
+    // نوع السجل (فاتورة/موعد/مريض/أوردر) مقفول بعد الإنشاء — محدش يحوّل فاتورة لموعد وينمسح.
+    function kindLocked() {
+      return request.resource.data.get('kind', '') == resource.data.get('kind', '');
+    }
     function staffUpdateOk() {
-      return myRole() != 'kitchen' || kitchenFieldsOnly();
+      return kindLocked() && (myRole() != 'kitchen' || kitchenFieldsOnly());
     }
     // عدّاد الاستخدام: بيزيد واحد بس مع كل سجل جديد، ومفيش لعب في السقف.
     function usageIncOnly() {
