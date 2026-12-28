@@ -27,23 +27,53 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sub']);
     }
 
-    // كود التفعيل: لازم يكون موجود ومستخدمش، والعميل بيحطه في sub.code
-    function codeOk(rid) {
-      return request.resource.data.sub.code is string
-        && exists(/databases/$(database)/documents/codes/$(request.resource.data.sub.code))
-        && get(/databases/$(database)/documents/codes/$(request.resource.data.sub.code)).data.used == false;
+    // كود التفعيل: لازم يكون موجود، ويا إما لسه ما استخدمش، يا إما استخدمه نفس الحساب ده.
+    // والمدة اللي الكود بيديها هي اللي بتحدد أقصى تاريخ انتهاء — مش العميل.
+    function codePath(c) { return /databases/$(database)/documents/codes/$(c); }
+    function codeUsable(c, rid) {
+      return c is string && c.size() > 0 && exists(codePath(c))
+        && (get(codePath(c)).data.used == false
+            || (get(codePath(c)).data.used == true && get(codePath(c)).data.usedBy == rid));
+    }
+    function subBase() {
+      let cur = resource.data.get('sub', {});
+      let e = cur.get('end', 0);
+      return e is int && e > request.time.toMillis() ? e : request.time.toMillis();
+    }
+    function subGrantedOk(rid) {
+      let s = request.resource.data.sub;
+      let c = s.get('code', '');
+      let ok = codeUsable(c, rid);
+      let months = ok ? get(codePath(c)).data.get('months', 1) : 1;
+      let cap = subBase() + (months is int ? months : 1) * 32 * 86400000;
+      return s is map
+        && ok
+        && s.keys().hasOnly(['plan', 'planLabel', 'status', 'start', 'end', 'lastPay', 'lastPlan', 'amount', 'payCount', 'trial', 'by', 'code'])
+        && s.get('status', '') == 'active'
+        && s.get('end', 0) is int
+        && s.get('end', 0) > request.time.toMillis()
+        && s.get('end', 0) <= cap;
     }
 
-    // بيانات المطعم: قراءة وكتابة لأعضائه بس، والاشتراك بيتغير من لوحة المالك بس
+    // الحساب شغال؟ مفيش تاريخ انتهاء = تجربة (مسموح). فيه تاريخ عدّى = مقفول.
+    // السماحية يوم كامل بعد تاريخ الانتهاء عشان تبقى زي شاشة القفل في البرنامج.
+    function tenantDoc(rid) { return /databases/$(database)/documents/restaurants/$(rid); }
+    function tenantActive(rid) {
+      let s = get(tenantDoc(rid)).data.get('sub', {});
+      let e = s.get('end', 0);
+      return !(e is int) || e == 0 || e + 86400000 > request.time.toMillis();
+    }
+
+    // بيانات المطعم: قراءة وكتابة لأعضائه بس، والاشتراك بيتغير من لوحة المالك بس أو بكود
     match /restaurants/{rid} {
-      allow read: if isMemberOf(rid) || isAdmin();
+      allow read: if isAdmin() || (isMemberOf(rid) && tenantActive(rid));
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.code == rid
         && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings']);
       allow update: if (isAdmin() && subOnly())
-        || (isOwnerOf(rid) && subOnly() && codeOk(rid))
-        || (isOwnerOf(rid) && subUntouched())
+        || (isOwnerOf(rid) && subOnly() && subGrantedOk(rid))
+        || (isOwnerOf(rid) && tenantActive(rid) && subUntouched())
         || (signedIn()
             && !('ownerUid' in resource.data)
             && request.resource.data.ownerUid == request.auth.uid
@@ -52,22 +82,23 @@ service cloud.firestore {
 
       // الطلبات: الأعضاء بس + طلبات المنيو بالـ QR من الزوار (إنشاء بس)
       match /orders/{oid} {
-        allow read: if isMemberOf(rid);
-        allow create: if isMemberOf(rid)
+        allow read: if isAdmin() || (isMemberOf(rid) && tenantActive(rid));
+        allow create: if tenantActive(rid) && (isMemberOf(rid)
           || (signedIn()
               && request.auth.token.firebase.sign_in_provider == 'anonymous'
               && request.resource.data.source == 'qr'
               && request.resource.data.status == 'new'
               && request.resource.data.rid == rid
-              && request.resource.data.items.size() <= 60);
-        allow update, delete: if isMemberOf(rid);
+              && request.resource.data.items.size() <= 60));
+        allow update, delete: if isMemberOf(rid) && tenantActive(rid);
       }
     }
 
-    // منيو عام للقراءة بس (صفحة QR للعميل) — مفيش أي بيانات مالية أو عمال
+    // منيو عام: القراءة بالكود بس (صفحة QR)، مفيش سرد لكل الأسماء مرة واحدة
     match /publicMenu/{rid} {
-      allow read: if true;
-      allow write: if isMemberOf(rid);
+      allow get: if true;
+      allow list: if false;
+      allow write: if isMemberOf(rid) && tenantActive(rid);
     }
 
     // عضوية المستخدم في مطعم واحد
@@ -112,11 +143,12 @@ service cloud.firestore {
 
     // أكواد التفعيل: المالك بيولّدها، والعميل بيستخدمها مرة واحدة
     match /codes/{code} {
-      allow get: if true;
+      allow get: if signedIn();
       allow list: if isAdmin();
       allow create, delete: if isAdmin();
       allow update: if isAdmin()
-        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedByUid', 'usedAt'])
+        || (signedIn()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedByUid', 'usedAt'])
             && request.resource.data.used == true
             && resource.data.used == false);
     }
