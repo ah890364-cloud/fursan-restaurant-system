@@ -109,6 +109,7 @@ body.has-pinbar{padding-bottom:74px}
 .rolelinks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .rolelinks .btn{padding:10px 6px;font-size:12px}
 .syncnote{font-size:12px;color:var(--muted);line-height:1.7;margin:0 0 10px}
+.ltr,bdi,[dir="ltr"]{unicode-bidi:isolate}
 .ic svg{width:19px;height:19px;display:block}
 .bshort{display:none}
 @media(max-width:520px){.bfull{display:none}.bshort{display:inline}}
@@ -3392,7 +3393,7 @@ function renderExt(){
     ${ext.length ? ext.map(o=>`
       <div class="rrow">
         <span><span class="tag ${o.type}">${typeName(o)}</span> #${esc(o.code)} — ${esc((o.customer&&o.customer.name)||'من غير اسم')}
-          <small>${esc((o.customer&&o.customer.phone)||'')}${o.customer&&o.customer.address?' · '+esc(o.customer.address):''} · ${stName(o.status)}</small></span>
+          <small><bdi>${esc((o.customer&&o.customer.phone)||'')}</bdi>${o.customer&&o.customer.address?' · '+esc(o.customer.address):''} · ${stName(o.status)}</small></span>
         <b>${money(orderMoney(o))}</b>
         <button class="btn sm ghost" onclick="state.invOrder='${o.id}';go('invoice')">فاتورة</button>
       </div>`).join('') : `<div class="empty">مفيش طلبات خارجية لسه</div>`}
@@ -3438,7 +3439,7 @@ function renderKitchen(){
       ${isExternal(o)?`<div class="cust">
         <span class="tag ${o.type}">${typeName(o)}</span>
         <b style="margin-inline-start:4px">${esc((o.customer&&o.customer.name)||'من غير اسم')}</b>
-        <a href="tel:${esc((o.customer&&o.customer.phone)||'')}">${esc((o.customer&&o.customer.phone)||'')}</a>
+        <a href="tel:${esc((o.customer&&o.customer.phone)||'')}"><bdi>${esc((o.customer&&o.customer.phone)||'')}</bdi></a>
         ${o.customer&&o.customer.address?`<small>${esc(o.customer.address)}</small>`:''}
       </div>`:''}
       <ul>${o.items.map(i=>`<li>${i.qty}× ${esc(i.name)}${i.notes?` <span style="color:var(--gold2)">(${esc(i.notes)})</span>`:''}</li>`).join('')}</ul>
@@ -3515,12 +3516,12 @@ function renderInvoiceView(){
       <div class="ih">
         <b>${esc(db.settings.name)}</b>
         <small>فاتورة رقم ${esc(o.code)} · ${dateStr}</small>
-        <small style="display:block;margin-top:4px">${esc(whereLabel(o))} · واتساب ${esc(db.settings.phone)}</small>
+        <small style="display:block;margin-top:4px">${esc(whereLabel(o))} · واتساب <bdi>${esc(db.settings.phone)}</bdi></small>
         ${o.staffName?`<small style="display:block;margin-top:4px">الويتر: ${esc(o.staffName)}</small>`:''}
       </div>
       ${isExternal(o)&&o.customer?`<div class="cust">
         <b>${esc(o.customer.name||'')}</b>
-        ${esc(o.customer.phone||'')}${o.customer.address?'<br>'+esc(o.customer.address):''}
+        <bdi>${esc(o.customer.phone||'')}</bdi>${o.customer.address?'<br>'+esc(o.customer.address):''}
       </div>`:''}
       ${vatRate()?`<div class="taxbox">
         <div class="taxqr">${qrSvg(invoiceQrPayload(o), 3)}</div>
@@ -4056,7 +4057,7 @@ function openWho(){
   if(!session){ renderGate(); showGate(); return; }
   const myShift = openShiftOf(session.id);
   $('#modalBox').innerHTML = `<h3>${esc(session.name)}</h3>
-    <p class="syncnote">${ROLE_NAME[session.role] || session.role}${db.settings && db.settings.name ? ' · ' + esc(db.settings.name) : ''}<br>${esc(session.email || '')}</p>
+    <p class="syncnote">${ROLE_NAME[session.role] || session.role}${db.settings && db.settings.name ? ' · ' + esc(db.settings.name) : ''}<br><bdi>${esc(session.email || '')}</bdi></p>
     <div class="modal-acts" style="flex-direction:column">
       ${myShift
         ? `<button class="btn ghost" onclick="endShift();openWho()">إنهاء الشيفت (بدأت ${hhmm(myShift.startedAt)})</button>`
@@ -4132,7 +4133,7 @@ async function openStaff(){
   $('#modalBox').innerHTML = `<h3>العمال</h3>
     <p class="syncnote">كل عامل بيدخل بإيميله وباسورده من الشاشة الأولى. الدور هو اللي بيحدد يشوف إيه.</p>
     ${list.map(s=>`<div class="staffrow">
-      <div class="nm">${esc(s.name || s.email || '')}<small>${ROLE_NAME[s.role] || s.role} · ${esc(s.email || '')}</small></div>
+      <div class="nm"><bdi>${esc(s.name || s.email || '')}</bdi><small>${ROLE_NAME[s.role] || s.role} · <bdi>${esc(s.email || '')}</bdi></small></div>
       ${s.role === 'owner' ? '' : `<button class="btn danger sm" onclick="delStaff('${s.uid}')">حذف</button>`}
     </div>`).join('') || `<div class="empty">مفيش عمال لسه</div>`}
     <div class="sep"></div>
@@ -4150,7 +4151,7 @@ async function openStaff(){
       <button class="btn ghost" onclick="closeModal()">إغلاق</button>
     </div>
     ${links.length ? `<div class="sep"></div><div class="hint">دعوات مفتوحة:</div>` + links.map(i=>`
-      <div class="staffrow"><div class="nm">${esc(i.name)} · ${ROLE_NAME[i.role] || i.role}<small>${esc(i.email)}</small></div>
+      <div class="staffrow"><div class="nm">${esc(i.name)} · ${ROLE_NAME[i.role] || i.role}<small><bdi>${esc(i.email)}</bdi></small></div>
       <button class="btn ghost sm" onclick="copyTxt('${esc(inviteLink(i.token))}')">نسخ اللينك</button></div>`).join('') : ''}`;
 }
 
@@ -5235,13 +5236,13 @@ function setSync(st){
   if(!cloud.code){ chip.className = 'badge sync off'; chip.innerHTML = '<span class="bfull">اربط الأجهزة</span><span class="bshort">ربط</span>'; return; }
   if(st === 'online'){
     chip.className = 'badge sync on';
-    chip.innerHTML = `<span class="dotlive"></span><span class="bfull">متصل · ${esc(cloud.code)}</span><span class="bshort">${esc(cloud.code)}</span>`;
+    chip.innerHTML = `<span class="dotlive"></span><span class="bfull">متصل · <bdi>${esc(cloud.code)}</bdi></span><span class="bshort"><bdi>${esc(cloud.code)}</bdi></span>`;
   } else if(st === 'connecting'){
     chip.className = 'badge sync wait';
     chip.innerHTML = '<span class="bfull">بيتصل…</span><span class="bshort">…</span>';
   } else {
     chip.className = 'badge sync off';
-    chip.innerHTML = `<span class="bfull">مش متصل · ${esc(cloud.code||'')}</span><span class="bshort">أوفلاين</span>`;
+    chip.innerHTML = `<span class="bfull">مش متصل · <bdi>${esc(cloud.code||'')}</bdi></span><span class="bshort">أوفلاين</span>`;
   }
 }
 
@@ -5394,7 +5395,7 @@ function openSync(){
   const stTxt = cloud.online ? 'متصل بالسيرفر' : 'بيتصل…';
   $('#modalBox').innerHTML = `<h3>المطعم ${esc(cloud.code)}</h3>
     <p class="syncnote">افتح اللينك ده على أي جهاز تاني (موبايل أو كمبيوتر) وهيخش على نفس المطعم على طول.</p>
-    <div class="sync-code">${esc(cloud.code)}</div>
+    <div class="sync-code"><bdi>${esc(cloud.code)}</bdi></div>
     <div class="field"><label>لينك المطعم</label>
       <div class="linkrow"><input id="lMain" readonly value="${esc(linkFor(''))}"><button class="btn ghost" onclick="copyTxt($('#lMain').value)">نسخ</button></div>
     </div>
@@ -5407,7 +5408,7 @@ function openSync(){
       <div class="hint" style="margin-top:6px">دوس على اسم الشاشة عشان تنسخ لينكها.</div>
     </div>
     <div class="sep"></div>
-    <div class="hint">الحالة: ${stTxt} · الجهاز ده مربوط بحساب ${esc(session ? session.email : '')}</div>`;
+    <div class="hint">الحالة: ${stTxt} · الجهاز ده مربوط بحساب <bdi>${esc(session ? session.email : '')}</bdi></div>`;
   showModal();
 }
 
