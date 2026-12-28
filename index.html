@@ -414,8 +414,6 @@ body.cust #cust{display:block;min-height:100vh;padding-bottom:96px}
 
 /* misc */
 .empty{text-align:center;color:var(--muted);padding:28px 12px;font-size:13.5px}
-.tomb-bar{display:none;background:#7a1f1f;color:#fff;font-size:12.5px;padding:8px 12px;text-align:center}
-.tomb-bar.on{display:block}
 .toast{position:fixed;bottom:96px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;z-index:90;
   padding:11px 18px;border-radius:12px;background:linear-gradient(180deg,var(--gold2),var(--gold));color:#151009;
   font-weight:800;font-size:13.5px;box-shadow:0 14px 30px rgba(0,0,0,.5);opacity:0;transform:translateY(12px);
@@ -584,20 +582,6 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
     <div id="invoiceWrap"></div>
   </section>
 
-  <!-- ================= APPROVALS ================= -->
-  <section class="view" id="view-approvals">
-    <div class="page-head">
-      <div>
-        <h2>الموافقات</h2>
-        <p>طلبات الخصم والشيل اللي الكاشير بعتها. الموافقة بتخلي الطلب ساري على الأوردر.</p>
-      </div>
-      <div class="toolbar">
-        <button class="btn ghost" onclick="renderApprovals()">تحديث</button>
-      </div>
-    </div>
-    <div id="aprWrap"></div>
-  </section>
-
   <!-- ================= TEAM ================= -->
   <section class="view" id="view-team">
     <div class="page-head">
@@ -666,7 +650,6 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
   <div class="modal-box" id="modalBox"></div>
 </div>
-<div class="tomb-bar" id="tombBar"></div>
 <div class="toast" id="toast"></div>
 <script src="cloud-config.js"></script>
 <script src="subscription.js"></script>
@@ -2999,7 +2982,6 @@ const VIEWS = [
   {id:'invoice', label:'الفاتورة',  short:'فاتورة', ic:ICO.invoice},
   {id:'reports', label:'التقارير',  short:'تقارير', ic:ICO.report},
   {id:'team',    label:'الفريق',    short:'الفريق', ic:ICO.team},
-  {id:'approvals', label:'الموافقات', short:'موافقات', ic:ICO.invoice},
   {id:'menu',    label:'المنيو',    short:'منيو', ic:ICO.menu}
 ];
 
@@ -3049,8 +3031,6 @@ let db;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch(e){ db = null; }
 if(!db || !db.menu || !db.menu.length){ db = seedData(); }
 if(!Array.isArray(db.orders)) db.orders = [];
-/* شواهد الحذف: أي أوردر اتحذف بيتسجل هنا، ومش بيترفع تاني من أي جهاز شايل نسخة قديمة */
-if(!db.tomb || typeof db.tomb !== 'object' || Array.isArray(db.tomb)) db.tomb = {};
 if(!Array.isArray(db.shifts)) db.shifts = [];
 function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
 /* كل تعديل بيمر من هنا: بيتحفظ محليًا وبيتبعت للسيرفر لو الجهاز مربوط بمطعم */
@@ -3083,71 +3063,11 @@ function whereLabel(o){
   const t = db.tables.find(x => x.id === o.tableId);
   return t ? 'ترابيزة ' + t.name : 'من غير ترابيزة';
 }
-/* ================= الشيل (voids) =================
-   السطور (items) مابتتلمسش خالص بعد ما تتكتب. اللي بيتشال بيتسجل في voids:
-   رقم السطر + الكمية بس، من غير أي سعر. السعر بيتقري من items وقت الحساب،
-   والمخصوم لسطر مايزيدش عن كميته.
-   حقل removed القديم مالوش علاقة بالحساب: طلباته القديمة سطورها كانت بتتعدل،
-   فخصمه تاني كان هيبقى خصم مزدوج. */
-/* الخصم والشيل بقوا مستند موافقة (approvals/{orderId}) مش حقول في الأوردر.
-   الأوردرات القديمة اللي فيها discount/voids لسه بتتقري زي ما هي. */
-function aprOf(o){
-  /* الأول من الـsnapshot الحيّ، ولو النت مقطوع أو لسه ماجاش بنقرا النسخة المحفوظة
-     مع الأوردرات — عشان فاتورة أوفلاين ماتطلعش بالسعر الكامل على عميل عنده خصم. */
-  const live = (cloud && cloud.apr && o && cloud.apr[o.id]) || null;
-  const snap = (typeof db !== 'undefined' && db && db.aprSnap) ? db.aprSnap : null;
-  const a = live || ((o && snap) ? snap[o.id] : null) || null;
-  /* «معتمدة» أو «مستخدمة» — الاتنين بيسريوا على الحساب، والاستخدام مرة واحدة بس */
-  return (a && (a.status === 'approved' || a.status === 'used')) ? a : null;
-}
-function discOf(o){
-  const a = aprOf(o);
-  if(a && a.kind === 'discount') return {amount: Number(a.amount) || 0, reason: a.reason || '', by: a.approvedBy || a.by || '', byId: a.approvedBy || '', role: 'manager', at: a.approvedAt || a.at || 0};
-  return (o && o.discount) ? o.discount : null;
-}
-/* مصدر واحد للقراءة: voids من الموافقة المعتمدة أو من السجل القديم،
-   و removed القديمة للعرض والمساءلة بس — مش بتتخصم تاني. */
-function removedOf(o){ return (o && Array.isArray(o.removed)) ? o.removed : []; }
-function voidsOf(o){
-  const a = aprOf(o);
-  if(a && a.kind === 'void' && Array.isArray(a.lines)) return a.lines;
-  return (o && Array.isArray(o.voids)) ? o.voids : [];
-}
-function voidQtyFor(o, lineIndex){
-  const items = Array.isArray(o.items) ? o.items : [];
-  const it = items[Number(lineIndex)];
-  const cap = it ? Math.max(0, Number(it.qty) || 0) : 0;
-  const list = voidsOf(o);
-  const sum = list.reduce(function(s, v){
-    return (v && Number(v.lineIndex) === Number(lineIndex)) ? s + Math.max(0, Number(v.qty) || 0) : s;
-  }, 0);
-  return Math.min(sum, cap);
-}
-function voidAmountOf(o){
-  const items = Array.isArray(o.items) ? o.items : [];
-  let total = 0;
-  items.forEach(function(it, ix){
-    total += (Number(it.price) || 0) * voidQtyFor(o, ix);
-  });
-  return total;
-}
-/* الإجمالي وقت الإنشاء (قبل أي شيل أو خصم) — بيتخزن جوّه الأوردر عشان القواعد
-   تقدر تربط الخصم بالإجمالي. الحساب هنا هو نفس حساب orderTotal بدون خصم/شيل. */
-function orderGross(items, type, fee){
-  const list = Array.isArray(items) ? items : [];
-  const sub = list.reduce(function(s,i){ return s + (Number(i.price)||0) * (Number(i.qty)||0); }, 0);
-  const svc = type === 'dine' ? sub * ((db.settings && db.settings.service ? db.settings.service : 0) / 100) : 0;
-  const del = type === 'delivery' ? Math.max(0, Number(fee) || 0) : 0;
-  return Math.round((sub + svc + del) * 100) / 100;
-}
 function orderTotal(o){
-  const items = Array.isArray(o.items) ? o.items : [];
-  const gross = items.reduce((s,i)=>s + (Number(i.price)||0) * (Number(i.qty)||0), 0);
-  const sub = Math.max(0, gross - voidAmountOf(o));
+  const sub = o.items.reduce((s,i)=>s+i.price*i.qty,0);
   const svc = orderType(o) === 'dine' ? sub * (db.settings.service/100) : 0;
   const fee = orderType(o) === 'delivery' ? Math.max(0, Number(o.deliveryFee) || 0) : 0;
-  const _d = discOf(o);
-  const disc = Math.min(sub + svc + fee, Math.max(0, Number(_d && _d.amount) || 0));
+  const disc = Math.min(sub + svc + fee, Math.max(0, Number(o.discount && o.discount.amount) || 0));
   return {sub, svc, fee, disc, total: sub + svc + fee - disc};
 }
 /* طلب QR بيوصل من غير أسعار: السعر بيتاخد من منيو المطعم نفسه هنا،
@@ -3157,13 +3077,9 @@ function priceQrOrder(o){
   const src = Array.isArray(o.items) ? o.items : [];
   /* الزائر ممكن يبعت أي حاجة: null، نص، مصفوفة. بنرمي أي عنصر مش كائن
      قبل أي قراءة، عشان شاشة الأوردرات متقعش. */
-  const validItems = src.filter(function(i){
+  o.items = src.filter(function(i){
     return !!i && typeof i === 'object' && !Array.isArray(i);
-  });
-  if(validItems.length > 20){
-    toast('الأوردر أكبر من ٢٠ صنف (' + validItems.length + ' صنف) — قسّمه على أوردرين');
-  }
-  o.items = validItems.slice(0, 20).map(function(i){
+  }).slice(0, 40).map(function(i){
     const id = typeof i.id === 'string' ? i.id : '';
     const nm = typeof i.name === 'string' ? i.name : '';
     const m = (id && menu.find(function(x){ return x.id === id; }))
@@ -3255,7 +3171,6 @@ function go(v){
   if(v==='invoice') renderInvoiceView();
   if(v==='reports') renderReports();
   if(v==='team') renderTeam();
-  if(v==='approvals') renderApprovals();
   window.scrollTo({top:0, behavior:'smooth'});
 }
 
@@ -3365,19 +3280,11 @@ function renderPos(){
   renderCart();
 }
 function setOrderTable(id){ state.cart.tableId = id || null; renderCart(); }
-const STAFF_MAX_ITEMS = 20; /* نفس سقف القواعد: فوقه المحرّك بيرفض أي تعديل على الأوردر */
-function staffCanAdd(len){ return Number(len) < STAFF_MAX_ITEMS; }
 function addToCart(id){
   const m = db.menu.find(x=>x.id===id); if(!m) return;
   const line = state.cart.items.find(i=>i.id===id);
   if(line) line.qty++;
-  else {
-    if(!staffCanAdd(state.cart.items.length)){
-      toast('الأوردر بياخد ٢٠ سطر كحد أقصى — اقفل الأوردر ده وابدأ واحد جديد');
-      return;
-    }
-    state.cart.items.push({id, name:m.name, price:m.price, qty:1, notes:''});
-  }
+  else state.cart.items.push({id, name:m.name, price:m.price, qty:1, notes:''});
   renderCart();
 }
 function changeQty(id, d){
@@ -3456,10 +3363,8 @@ function sendToKitchen(){
     state.invOrder = open.id;
   } else {
     const id = uid('o');
-    const _it = c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes}));
     db.orders.push({id, code:nextOrderCode(), tableId:c.tableId, status:'new',
-      total: orderGross(_it, 'dine', 0),
-      createdAt:Date.now(), sentAt:Date.now(), items:_it,
+      createdAt:Date.now(), sentAt:Date.now(), items:c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
       note: (($('#orderNote')?.value ?? state.cart.note) || '').trim(),
       staffId: session ? session.id : null, staffName: session ? session.name : null, staffRole: session ? session.role : null});
     state.invOrder = id;
@@ -3575,7 +3480,7 @@ function sendExt(){
     items: c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
     note: (($('#exNote')?.value || c.note || '')).trim(),
     customer: {name, phone, address: addr},
-    deliveryFee: fee, source: 'pos', total: orderGross(c.items, c.type, fee),
+    deliveryFee: fee, source: 'pos',
     staffId: session ? session.id : null, staffName: session ? session.name : null, staffRole: session ? session.role : null
   };
   db.orders.push(o);
@@ -3600,7 +3505,7 @@ function renderKitchen(){
         <a href="tel:${esc((o.customer&&o.customer.phone)||'')}"><bdi>${esc((o.customer&&o.customer.phone)||'')}</bdi></a>
         ${o.customer&&o.customer.address?`<small>${esc(o.customer.address)}</small>`:''}
       </div>`:''}
-      <ul>${o.items.map((i,ix)=>{ const vq = voidQtyFor(o,ix); const q = Math.max(0,(Number(i.qty)||0)-vq); return `<li>${esc(q)}× ${esc(i.name)}${i.notes?` <span style="color:var(--gold2)">(${esc(i.notes)})</span>`:''}${vq?` <span style="color:#ff9b8a">(اتشال ${esc(vq)})</span>`:''}</li>`; }).join('')}</ul>
+      <ul>${o.items.map(i=>`<li>${esc(i.qty)}× ${esc(i.name)}${i.notes?` <span style="color:var(--gold2)">(${esc(i.notes)})</span>`:''}</li>`).join('')}</ul>
       ${o.note?`<div class="note">${esc(o.note)}</div>`:''}
       <div class="acts">
         <button class="btn sm gold" onclick="advance(this.dataset.a,this.dataset.b)" data-a="${esc(o.id)}" data-b="${esc(nextStatus)}">${nextLabel}</button>
@@ -3693,7 +3598,7 @@ function renderInvoiceView(){
       </div>`:''}
       <table>
         <thead><tr><th>الصنف</th><th>كمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
-        <tbody>${o.items.map((i,ix)=>{ const vq = voidQtyFor(o,ix); const q = Math.max(0,(Number(i.qty)||0)-vq); return `<tr><td>${esc(i.name)}${i.notes?`<div style="font-size:11px;color:#888">${esc(i.notes)}</div>`:''}${vq?`<div style="font-size:10px;color:#a33">اتشال ${esc(vq)}</div>`:''}</td><td>${esc(q)}</td><td>${money(i.price)}</td><td>${money(i.price*q)}</td></tr>`; }).join('')}</tbody>
+        <tbody>${o.items.map(i=>`<tr><td>${esc(i.name)}${i.notes?`<div style="font-size:11px;color:#888">${esc(i.notes)}</div>`:''}</td><td>${esc(i.qty)}</td><td>${money(i.price)}</td><td>${money(i.price*i.qty)}</td></tr>`).join('')}</tbody>
       </table>
       <div style="margin-top:12px">
         <div class="tr"><span>الإجمالي</span><span>${money(sub)}</span></div>
@@ -3703,15 +3608,9 @@ function renderInvoiceView(){
         <div class="tr big"><span>المطلوب</span><span>${money(total)}</span></div>
         ${vatRate() ? `<div class="tr" style="font-size:11.5px"><span>منها ض.ق.م ${vatRate()}%</span><span>${money(vatSplit(total).vat)}</span></div>` : ''}
       </div>
-      ${(voidsOf(o).length) ? `<div style="margin-top:8px;border-top:1px dashed #ddd;padding-top:6px">
+      ${(o.removed && o.removed.length) ? `<div style="margin-top:8px;border-top:1px dashed #ddd;padding-top:6px">
         <div style="font-size:10.5px;font-weight:800;color:#a33;margin-bottom:3px">اتشال من الفاتورة قبل الدفع</div>
-        ${voidsOf(o).map(v=>{ const it = o.items[Number(v.lineIndex)] || {}; const amt = (Number(it.price)||0) * (Number(v.qty)||0); return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:#666;line-height:1.7">
-          <span>${esc(it.name||'سطر')} ×${esc(v.qty)} — ${esc(v.by||'')} ${hhmm(v.at)}</span><span style="white-space:nowrap">− ${money(amt)}</span>
-        </div>`; }).join('')}
-      </div>` : ''}
-      ${(removedOf(o).length) ? `<div style="margin-top:8px;border-top:1px dashed #ddd;padding-top:6px">
-        <div style="font-size:10.5px;font-weight:800;color:#a33;margin-bottom:3px">اتشال من الفاتورة قبل الدفع</div>
-        ${removedOf(o).map(r=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:#666;line-height:1.7">
+        ${o.removed.map(r=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:#666;line-height:1.7">
           <span>${esc(r.name)} ×${r.qty} — ${esc(r.by||'')} ${hhmm(r.at)}</span><span style="white-space:nowrap">− ${money(r.amount)}</span>
         </div>`).join('')}
       </div>` : ''}
@@ -3830,7 +3729,6 @@ function refundTotals(day){
 }
 function recordPayment(id){
   const o = db.orders.find(x=>x.id===id); if(!o) return;
-  if(cloud.tombBroken){ toast('الشواهد مش بتوصل — متحصّلش لحد ما النت يرجع'); return; }
   if(o.status === 'canceled'){ toast('الفاتورة دي ملغية — مينفعش تتسجل مدفوعة'); return; }
   const due = dueOf(o);
   if(due <= 0.005){ toast('الفاتورة مدفوعة بالفعل'); return; }
@@ -3845,8 +3743,6 @@ function recordPayment(id){
   const left = dueOf(o);
   if(left <= 0.005){
     o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = actorName(); o.paidById = actorId();
-    /* الموافقة بتتحول «مستخدمة» أول ما الفاتورة تتحصّل — كتابة منفصلة بعد تحديث الأوردر */
-    markApprovalUsed(o);
     toast('تم تسجيل الدفع — الفاتورة مدفوعة');
   } else {
     o.status = 'partial';
@@ -3892,8 +3788,8 @@ function doRefund(id){
 /* ---------- AUTH (Firebase: إيميل وباسورد + عضوية بالمطعم) ---------- */
 const ROLE_NAME = {owner:'صاحب المطعم', manager:'مدير', cashier:'كاشير', kitchen:'مطبخ', waiter:'ويتر'};
 const ROLE_VIEWS = {
-  owner:  ['tables','order','ext','kitchen','invoice','reports','team','approvals','menu','qr'],
-  manager:['tables','order','ext','kitchen','invoice','reports','team','approvals','menu','qr'],
+  owner:  ['tables','order','ext','kitchen','invoice','reports','team','menu','qr'],
+  manager:['tables','order','ext','kitchen','invoice','reports','team','menu','qr'],
   cashier:['tables','order','ext','invoice','reports','team'],
   waiter: ['tables','order','ext'],
   kitchen:['kitchen']
@@ -3919,41 +3815,12 @@ function randToken(){
   for(let i=0;i<24;i++) s += A[Math.floor(Math.random()*A.length)];
   return s;
 }
-/* كود المدير: ملح عشوائي لكل مطعم، والهاش الكامل (٦٤ حرف) بيتخزن في مستند
-   بيقراه المالك/المدير بس — مش في settings اللي أي عضو بيقراها. */
-function randSalt(){
-  const b = new Uint8Array(16);
-  (window.crypto || crypto).getRandomValues(b);
-  return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
-}
-async function hashCode(v, salt){
+async function hashCode(v){
   const raw = String(v || '').trim();
-  if(!salt) throw new Error('no salt');
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + raw));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-function mgrSecretRef(){
-  const M = cloud.fs && cloud.fs.mod, F = cloud.fs && cloud.fs.db;
-  if(!M || !F || !cloud.code) return null;
-  return M.doc(F, 'restaurants', cloud.code, 'secrets', 'mgr');
-}
-async function readMgrSecret(){
-  const ref = mgrSecretRef(); if(!ref) return null;
-  const M = cloud.fs.mod;
-  const snap = await M.getDoc(ref);
-  return snap.exists() ? snap.data() : null;
-}
-async function setManagerCode(pin){
-  const code = String(pin || '').trim();
-  if(!/^\d{6}$/.test(code)) return 'كود المدير ٦ أرقام بالظبط';
-  const ref = mgrSecretRef();
-  if(!ref) return 'محتاج اتصال بالإنترنت لحفظ كود المدير';
-  const salt = randSalt();
-  const hash = await hashCode(code, salt);
   try{
-    await cloud.fs.mod.setDoc(ref, { salt: salt, hash: hash, len: 6, at: Date.now() });
-    return null;
-  }catch(e){ console.warn('mgr code', e); return 'مش عارف أحفظ الكود — حاول تاني'; }
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('frs:' + raw));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20);
+  }catch(e){ return 'p:' + raw; }
 }
 function applySession(){
   const chip = $('#whoChip');
@@ -4114,12 +3981,6 @@ function trialLeft(){
    الحساب اللي بيتعمل من صفحة «جرّب» بيفتح من غير باسورد، فبيقدر يشتغل على
    الجهاز اللي اتفتح عليه بس. لو صاحبه حب يفتحه من أي موبايل، بيحدد كود ٦ أرقام
    بيتربط بنفس الحساب (نفس الـuid) ويبقى الدخول بالرقم + الكود. */
-/* الكود السري بقى ٨ أرقام. الحسابات القديمة (٦ أرقام) شغالة لحد ٣١ يناير ٢٠٢٧،
-   وبعدها التطبيق بيطلب التحديث. Firebase Auth نفسه مش بيفرض طول معين. */
-const PIN_LEN = 8;
-const PIN_CUTOFF = new Date('2027-01-31T23:59:59+02:00').getTime();
-function pinExpired(){ return Date.now() > PIN_CUTOFF; }
-function looksOldPin(v){ return /^\d{6}$/.test(String(v || '')); }
 function pinKey(){ return 'fursan_pin_' + (member ? member.rid : ''); }
 function needsPin(){
   return !!(currentUser && currentUser.isAnonymous && member && member.phone
@@ -4142,10 +4003,10 @@ function showPinBanner(){
   });
 }
 function openPinModal(){
-  $('#modalBox').innerHTML = `<h3>كود سري من ٨ أرقام</h3>
+  $('#modalBox').innerHTML = `<h3>كود سري من ٦ أرقام</h3>
     <p class="syncnote">هتفتح بيه النظام من أي موبايل تاني: رقمك + الكود. خليه حاجة تفتكرها.</p>
-    <div class="field"><label>الكود السري</label><input id="pinIn" inputmode="numeric" maxlength="8" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="00000000"></div>
-    <div class="field"><label>تأكيد الكود</label><input id="pinIn2" inputmode="numeric" maxlength="8" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="00000000"></div>
+    <div class="field"><label>الكود السري</label><input id="pinIn" inputmode="numeric" maxlength="6" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="000000"></div>
+    <div class="field"><label>تأكيد الكود</label><input id="pinIn2" inputmode="numeric" maxlength="6" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="000000"></div>
     <div class="gerr" id="pinErr"></div>
     <div class="modal-acts"><button class="btn gold" onclick="savePin()">حفظ الكود</button>
     <button class="btn ghost" onclick="closeModal()">إغلاق</button></div>`;
@@ -4156,7 +4017,7 @@ async function savePin(){
   const a = ($('#pinIn')?.value || '').replace(/\D/g, '');
   const b = ($('#pinIn2')?.value || '').replace(/\D/g, '');
   const err = $('#pinErr');
-  if(a.length !== PIN_LEN){ if(err) err.textContent = 'اكتب ' + PIN_LEN + ' أرقام'; return; }
+  if(a.length !== 6){ if(err) err.textContent = 'اكتب ٦ أرقام'; return; }
   if(a !== b){ if(err) err.textContent = 'الكودين مش زي بعض'; return; }
   try{
     const email = phoneAlias(member.phone);
@@ -4239,11 +4100,6 @@ async function doLogin(){
   if(!id || !pass){ gateErr('اكتب الإيميل أو الرقم والكود'); return; }
   let email = resolveEmail(id);
   if(!email){ gateErr('اكتب إيميل أو رقم موبايل صح'); return; }
-  /* بعد ٣١ يناير ٢٠٢٧ الكود القديم (٦ أرقام) مايفتحش — لازم يتحوّل ل٨ أرقام */
-  if(pinExpired() && looksOldPin(pass)){
-    gateErr('الكود السري القديم (٦ أرقام) مابقاش شغال. دخّل بالإيميل والباسورد وغيّر الكود ل٨ أرقام، أو كلّمنا على واتساب.');
-    return;
-  }
   const digits = id.indexOf('@') < 0 ? phoneDigits(id) : '';
   try{
     gateErr('');
@@ -4262,24 +4118,7 @@ async function doLogin(){
     if(digits && String((e && e.code) || '').indexOf('user-not-found') >= 0)
       gateErr('مفيش حساب بالرقم ده. جرّب الإيميل أو «نسيت الباسورد».');
     else gateErr(authErrText(e));
-    return;
   }
-  if(looksOldPin(pass)) showPinUpgrade();
-}
-/* تنبيه غير معطّل: الكود القديم شغال بس لازم يتحدّث قبل تاريخ القطع */
-function showPinUpgrade(){
-  if(!member || !currentUser) return;
-  if(document.getElementById('pinUp')) return;
-  var el = document.createElement('div');
-  el.id = 'pinUp';
-  el.className = 'pinbar';
-  el.innerHTML = '<span>الكود السري بتاعك ٦ أرقام. من ٣١ يناير ٢٠٢٧ لازم يبقى ٨ أرقام — حدّثه دلوقتي.</span>' +
-    '<button id="pinUpYes">حدّث الكود</button><button id="pinUpNo">بعدين</button>';
-  document.body.appendChild(el);
-  document.body.classList.add('has-pinbar');
-  var y = document.getElementById('pinUpYes'), n = document.getElementById('pinUpNo');
-  if(y) y.addEventListener('click', function(){ el.remove(); document.body.classList.remove('has-pinbar'); openSetPin(); });
-  if(n) n.addEventListener('click', function(){ el.remove(); document.body.classList.remove('has-pinbar'); });
 }
 
 async function doForgot(){
@@ -4421,10 +4260,10 @@ function pinEligible(){
 }
 function openSetPin(){
   if(!pinEligible()){ toast('الكود السري للحسابات اللي بتدخل برقم الموبايل'); return; }
-  $('#modalBox').innerHTML = `<h3>كود سري من ٨ أرقام</h3>
+  $('#modalBox').innerHTML = `<h3>كود سري من ٦ أرقام</h3>
     <p class="syncnote">هتفتح بيه النظام من أي موبايل تاني: رقمك + الكود ده. خليه حاجة تفتكرها.</p>
-    <div class="field"><label>الكود السري</label><input id="spIn" inputmode="numeric" maxlength="8" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="00000000"></div>
-    <div class="field"><label>تأكيد الكود</label><input id="spIn2" inputmode="numeric" maxlength="8" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="00000000"></div>
+    <div class="field"><label>الكود السري</label><input id="spIn" inputmode="numeric" maxlength="6" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="000000"></div>
+    <div class="field"><label>تأكيد الكود</label><input id="spIn2" inputmode="numeric" maxlength="6" dir="ltr" style="text-align:center;letter-spacing:6px" placeholder="000000"></div>
     <div class="gerr" id="spErr"></div>
     <div class="modal-acts"><button class="btn gold" onclick="saveSetPin()">حفظ الكود</button>
     <button class="btn ghost" onclick="openWho()">رجوع</button></div>`;
@@ -4435,7 +4274,7 @@ async function saveSetPin(){
   var a = ($('#spIn') && $('#spIn').value || '').replace(/\D/g, '');
   var b = ($('#spIn2') && $('#spIn2').value || '').replace(/\D/g, '');
   var err = $('#spErr');
-  if(a.length !== PIN_LEN){ if(err) err.textContent = 'اكتب ' + PIN_LEN + ' أرقام'; return; }
+  if(a.length !== 6){ if(err) err.textContent = 'اكتب ٦ أرقام'; return; }
   if(a !== b){ if(err) err.textContent = 'الكودين مش زي بعض'; return; }
   try{
     await authMod.updatePassword(auth.currentUser, a);
@@ -4545,7 +4384,7 @@ function openSettings(){
     </div>
     <div class="field"><label>الرقم الضريبي (للفاتورة الضريبية)</label><input id="stTrn" value="${esc(s.trn||'')}" dir="ltr" style="text-align:start" placeholder="رقم التسجيل الضريبي"></div>
     <div class="field"><label>لينك تقييم جوجل ماب</label><input id="stMaps" value="${esc(s.mapsUrl||'')}" dir="ltr" style="text-align:start" placeholder="https://maps.app.goo.gl/..."></div>
-    <div class="field"><label>كود المدير (٦ أرقام) — للخصم والإلغاء</label><input id="stPin" type="password" inputmode="numeric" maxlength="6" placeholder="اكتب كود جديد أو سيبها فاضية"></div>
+    <div class="field"><label>كود المدير (٤ أرقام) — للخصم والإلغاء</label><input id="stPin" type="password" inputmode="numeric" maxlength="8" placeholder="${s.managerPin?'محفوظ — اكتب غيره لو عايز':'لسه مفيش'}"></div>
     <div class="gerr" id="stErr"></div>
     <div class="modal-acts">
       <button class="btn gold" onclick="saveSettings()">حفظ</button>
@@ -4565,8 +4404,8 @@ async function saveSettings(){
   db.settings.mapsUrl = ($('#stMaps')?.value || '').trim();
   const pin = ($('#stPin')?.value || '').trim();
   if(pin){
-    const bad = await setManagerCode(pin);
-    if(bad){ if(err) err.textContent = bad; return; }
+    if(pin.length < 4){ if(err) err.textContent = 'كود المدير ٤ أرقام على الأقل'; return; }
+    db.settings.managerPin = await hashCode(pin);
   }
   save(); closeModal(); toast('تم حفظ الإعدادات'); refresh();
 }
@@ -4575,6 +4414,7 @@ async function saveSettings(){
 /* ---------- MANAGER CODE GATE (صاحب المطعم أو كود المدير) ---------- */
 function requireManager(title, note, cb){
   if(isOwner()){ cb({name: session.name}); return; }
+  if(!db.settings.managerPin){ toast('الإلغاء والخصم لصاحب المطعم أو المدير'); return; }
   $('#modalBox').innerHTML = `<h3>${esc(title)}</h3>
     <p class="syncnote">${esc(note || '')}</p>
     <div class="field"><label>كود المدير</label>
@@ -4587,18 +4427,9 @@ function requireManager(title, note, cb){
 }
 async function checkManager(){
   const code = ($('#mCode')?.value || '').trim();
+  const h = await hashCode(code);
   const cb = window.__afterManager;
-  const e = $('#mErr');
-  if(!cloud.online || !cloud.fs){ if(e) e.textContent = 'الكود محتاج اتصال بالإنترنت'; return; }
-  let sec = null;
-  try{ sec = await readMgrSecret(); }catch(err){ console.warn('mgr read', err); }
-  if(!sec || !sec.salt || !sec.hash){
-    if(e) e.textContent = 'مفيش كود مدير متسجل — المالك يعيّن كود ٦ أرقام من الإعدادات';
-    return;
-  }
-  let h = '';
-  try{ h = await hashCode(code, sec.salt); }catch(err){ if(e) e.textContent = 'حصل خطأ — حاول تاني'; return; }
-  if(h !== sec.hash){ if(e) e.textContent = 'الكود غلط'; return; }
+  if(h !== db.settings.managerPin){ const e = $('#mErr'); if(e) e.textContent = 'الكود غلط'; return; }
   window.__afterManager = null; closeModal();
   if(cb) cb({name: session ? session.name : 'مدير'});
 }
@@ -4656,25 +4487,6 @@ function openDiscount(id){
     setTimeout(()=>{ const el = $('#dAmt'); if(el) el.focus(); }, 90);
   });
 }
-/* طلب موافقة من الكاشير: بيتكتب مستند pending، والمدير يوافق من حسابه.
-   الكاشير مايقدرش يكتب discount/voids في الأوردر خالص (قاعدة السيرفر). */
-function requestApproval(o, kind, payload){
-  if(!cloud.online || !cloud.fs){ toast('الموافقة محتاجة اتصال — كلّم المدير'); return false; }
-  const M = cloud.fs.mod, F = cloud.fs.db, code = cloud.code;
-  const data = Object.assign({
-    orderId: o.id, kind: kind, amount: 0, status: 'pending',
-    at: Date.now(), by: actorName(), byUid: (currentUser && currentUser.uid) || '', note: ''
-  }, payload || {});
-  M.setDoc(M.doc(F, 'restaurants', code, 'approvals', o.id), data)
-    .then(function(){ toast('طلب الموافقة اتبعت للمدير'); })
-    .catch(function(e){ console.warn('apr', e); toast('مش عارف أبعت الطلب — جرّب تاني'); });
-  return true;
-}
-function isManagerRole(){ return !!(session && (session.role === 'owner' || session.role === 'manager')); }
-/* الأوردر اللي عليه موافقة معتمدة بالفعل: الشيل أو الخصم الجديد للمدير بس.
-   رسالة صريحة بدل رفض صامت. */
-const APR_BUSY_MSG = 'الأوردر ده عليه موافقة معتمدة بالفعل — الشيل أو الخصم الجديد لازم المدير يعمله من حسابه.';
-function aprBusy(o){ return !!(o && cloud && cloud.apr && cloud.apr[o.id] && cloud.apr[o.id].status === 'approved'); }
 function doDiscount(id){
   const o = db.orders.find(x => x.id === id); if(!o) return;
   const amt = Number($('#dAmt')?.value);
@@ -4684,18 +4496,12 @@ function doDiscount(id){
   if(amt > sub + svc){ if(err) err.textContent = 'الخصم أكبر من الفاتورة'; return; }
   const why = (($('#dWhy')?.value) || '').trim();
   const op = actorName();
-  if(!isManagerRole()){
-    if(aprBusy(o)){ closeModal(); toast(APR_BUSY_MSG); return; }
-    if(requestApproval(o, 'discount', {amount: amt, reason: why})){ closeModal(); renderInvoiceView(); }
-    return;
-  }
   o.discount = {amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', approvedBy: window.__discMgr || null, at: Date.now()};
   pushLog(o, 'discountLog', {act:'set', amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', at: Date.now()});
   save(); closeModal(); renderInvoiceView(); toast('تم تطبيق خصم ' + money(amt));
 }
 function clearDiscount(id){
   const o = db.orders.find(x => x.id === id); if(!o) return;
-  if(!isManagerRole()){ toast('شيل الخصم للمدير أو المالك'); return; }
   const prev = Number(o.discount && o.discount.amount) || 0;
   pushLog(o, 'discountLog', {act:'clear', amount: prev, reason:'', by: actorName(), byId: actorId(), at: Date.now()});
   delete o.discount; save(); closeModal(); renderInvoiceView(); toast('تم شيل الخصم');
@@ -4718,12 +4524,9 @@ function openRemoveItems(id){
 function askRemoveItem(orderId, ix){
   const o = db.orders.find(x => x.id === orderId); if(!o) return;
   const it = o.items[ix]; if(!it) return;
-  const leftQty = Math.max(0, (Number(it.qty)||0) - voidQtyFor(o, ix));
-  if(!leftQty){ toast('السطر ده اتشال بالكامل'); return; }
-  if(!isManagerRole() && aprBusy(o)){ toast(APR_BUSY_MSG); return; }
   $('#modalBox').innerHTML = `<h3>شيل ${esc(it.name)}</h3>
-    <div class="field"><label>الكمية اللي هتتشال (المتبقي ${esc(leftQty)} من ${esc(it.qty)})</label>
-      <input id="rmQty" type="number" min="1" max="${esc(leftQty)}" step="1" value="${esc(leftQty)}" inputmode="numeric"></div>
+    <div class="field"><label>الكمية اللي هتتشال (من ${esc(it.qty)})</label>
+      <input id="rmQty" type="number" min="1" max="${esc(it.qty)}" step="1" value="${esc(it.qty)}" inputmode="numeric"></div>
     <div class="field"><label>السبب</label><input id="rmWhy" placeholder="مثال: العميل غيّر طلبه"></div>
     <div class="gerr" id="rmErr"></div>
     <div class="modal-acts">
@@ -4737,22 +4540,12 @@ function doRemoveItem(orderId, ix){
   const o = db.orders.find(x => x.id === orderId); if(!o) return;
   const it = o.items[ix]; if(!it) return;
   if(o.status === 'paid' || o.status === 'canceled'){ closeModal(); toast('الفاتورة مقفولة'); return; }
-  const leftQty = Math.max(0, (Number(it.qty)||0) - voidQtyFor(o, ix));
   const qty = Math.floor(Number($('#rmQty')?.value) || 0);
-  if(!(qty >= 1) || qty > leftQty){ const e = $('#rmErr'); if(e) e.textContent = 'اكتب كمية صح (المتبقي ' + leftQty + ')'; return; }
+  if(!(qty >= 1) || qty > it.qty){ const e = $('#rmErr'); if(e) e.textContent = 'اكتب كمية صح'; return; }
   const reason = (($('#rmWhy')?.value) || '').trim() || 'من غير سبب مسجل';
-  /* الشيل في voids بس: رقم السطر والكمية. السعر بيتقري من items وقت الحساب،
-     والسطور نفسها مابتتلمسش — فمفيش أي طريق لتغيير سعر.
-     الكاشير مايكتبش voids في الأوردر: بيبعت طلب موافقة للمدير. */
-  if(!isManagerRole()){
-    if(aprBusy(o)){ closeModal(); toast(APR_BUSY_MSG); return; }
-    const prev = (cloud.apr && cloud.apr[o.id] && Array.isArray(cloud.apr[o.id].lines)) ? cloud.apr[o.id].lines.slice() : [];
-    if(requestApproval(o, 'void', {lines: prev.concat([{lineIndex: ix, qty: qty, reason: reason, by: actorName(), at: Date.now()}])})){
-      closeModal(); renderInvoiceView();
-    }
-    return;
-  }
-  pushLog(o, 'voids', {lineIndex: ix, qty, by:actorName(), byId:actorId(), role: session ? session.role : '', at:Date.now(), reason});
+  const amount = Math.round(it.price * qty * 100) / 100;
+  pushLog(o, 'removed', {name:it.name, price:it.price, qty, amount, by:actorName(), byId:actorId(), role: session ? session.role : '', at:Date.now(), reason});
+  if(qty >= it.qty) o.items.splice(ix, 1); else it.qty -= qty;
   o.lastEditAt = Date.now(); o.lastEditBy = actorName();
   save(); closeModal(); renderInvoiceView();
   toast('اتشال ' + it.name + ' — اتسجل باسمك');
@@ -4799,10 +4592,9 @@ function teamData(day){
   });
   orders.forEach(o => {
     const val = orderMoney(o);
-    const _dd = discOf(o);
-    if(_dd){
-      const amt = Math.max(0, Number(_dd.amount) || 0);
-      const p = teamPerson(people, _dd.byId ? 'u:' + _dd.byId : 'n:' + (_dd.by || '—'), _dd.by || '—', _dd.role);
+    if(o.discount){
+      const amt = Math.max(0, Number(o.discount.amount) || 0);
+      const p = teamPerson(people, o.discount.byId ? 'u:' + o.discount.byId : 'n:' + (o.discount.by || '—'), o.discount.by || '—', o.discount.role);
       if(p) p.discAmt += amt;
       totDisc += amt;
     }
@@ -4811,17 +4603,9 @@ function teamData(day){
       const p = teamPerson(people, e.byId ? 'u:' + e.byId : 'n:' + (e.by || '—'), e.by || '—', e.role);
       if(p) p.discN++;
     });
-    removedOf(o).forEach(r => {
+    (o.removed || []).forEach(r => {
       const amt = Math.max(0, Number(r.amount) || 0);
       const p = teamPerson(people, r.byId ? 'u:' + r.byId : 'n:' + (r.by || '—'), r.by || '—', r.role);
-      if(p){ p.remN++; p.remAmt += amt; }
-      totRem += amt; totRemN++;
-    });
-    /* الشيل الجديد في voids: السعر من items مش من السجل */
-    (o.voids || []).forEach(v => {
-      const it = (o.items || [])[Number(v.lineIndex)] || {};
-      const amt = (Number(it.price) || 0) * (Number(v.qty) || 0);
-      const p = teamPerson(people, v.byId ? 'u:' + v.byId : 'n:' + (v.by || '—'), v.by || '—', v.role);
       if(p){ p.remN++; p.remAmt += amt; }
       totRem += amt; totRemN++;
     });
@@ -4882,87 +4666,6 @@ function syncDayLabel(id){
   l.textContent = d.toLocaleDateString('ar-EG-u-nu-latn', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
 }
 
-/* ---------- شاشة الموافقات (مالك/مدير) ---------- */
-function pendingApprovals(){
-  const all = (cloud && cloud.apr) ? cloud.apr : {};
-  return Object.keys(all).map(k => all[k]).filter(a => a && a.status === 'pending');
-}
-function renderApprovals(){
-  const wrap = $('#aprWrap'); if(!wrap) return;
-  if(!isManagerRole()){ wrap.innerHTML = '<div class="empty">الشاشة دي للمالك أو المدير.</div>'; return; }
-  if(!cloud.online || !cloud.fs){
-    wrap.innerHTML = '<div class="empty">الموافقات محتاجة إنترنت — مش شغالة أوفلاين في النسخة دي.<br><small>اتصل بالنت وافتح الشاشة تاني.</small></div>';
-    return;
-  }
-  const list = pendingApprovals();
-  if(!list.length){ wrap.innerHTML = '<div class="empty">مفيش طلبات معلّقة.</div>'; return; }
-  wrap.innerHTML = list.map(a => {
-    const o = (db.orders || []).find(x => x.id === a.orderId) || {};
-    const lines = Array.isArray(a.lines) ? a.lines : [];
-    const items = o.items || [];
-    const gross = items.reduce((s2, i) => s2 + (Number(i.price) || 0) * (Number(i.qty) || 0), 0);
-    const linesTxt = lines.map(l => {
-      const it = items[Number(l.lineIndex)] || {};
-      return 'شيل ' + (it.name || 'سطر') + ' ×' + (l.qty || 1);
-    }).join(' · ');
-    const voidVal = lines.reduce((s2, l) => {
-      const it = items[Number(l.lineIndex)] || {};
-      return s2 + (Number(it.price) || 0) * (Number(l.qty) || 1);
-    }, 0);
-    return `<div class="card pad" style="margin-bottom:10px">
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
-        <div>
-          <b>${a.kind === 'void' ? 'شيل أصناف' : 'خصم'} — فاتورة #${esc(o.code || a.orderId)}</b>
-          <div style="font-size:12px;color:var(--muted);margin-top:4px">
-            ${a.kind === 'void'
-              ? esc(linesTxt || 'من غير سطور') + (voidVal ? ' · قيمتها ' + money(voidVal) : '') + ' · الفاتورة ' + money(gross)
-              : 'خصم ' + money(Number(a.amount) || 0) + ' من فاتورة ' + money(gross)}
-            ${a.reason ? ' · ' + esc(a.reason) : ''}
-            ${a.by ? ' · طلب من ' + esc(a.by) : ''}
-          </div>
-        </div>
-        <div style="display:flex;gap:12px">
-          <button class="btn gold" onclick="decideApproval(this.dataset.a,'approved')" data-a="${esc(a.id)}">موافقة</button>
-          <button class="btn danger" onclick="askReject(this.dataset.a)" data-a="${esc(a.id)}">رفض</button>
-        </div>
-      </div>
-    </div>`;
-  }).join('');
-}
-/* الرفض مش زي الموافقة: بيتأكد الأول عشان الإيد ما تزنقش على الزر الغلط */
-function askReject(id){
-  if(!isManagerRole()){ toast('الرفض للمالك أو المدير'); return; }
-  const a = (cloud.apr || {})[id] || {};
-  const o = (db.orders || []).find(x => x.id === a.orderId) || {};
-  $('#modalBox').innerHTML = `<h3>رفض طلب ${a.kind === 'void' ? 'الشيل' : 'الخصم'}؟</h3>
-    <p class="syncnote">فاتورة #${esc(o.code || a.orderId)} — الطلب هيتمسح من القائمة، والكاشير مش هيقدر يطبّق الخصم أو الشيل ده.</p>
-    <div class="modal-acts">
-      <button class="btn danger" onclick="decideApproval(this.dataset.a,'rejected');closeModal()" data-a="${esc(id)}">أيوه، ارفض</button>
-      <button class="btn ghost" onclick="closeModal()">رجوع</button>
-    </div>`;
-  showModal();
-}
-/* أول ما الفاتورة تتحصّل، الموافقة المعتمدة بتتحول «مستخدمة» مرة واحدة */
-function markApprovalUsed(o){
-  const a = (cloud.apr || {})[o.id];
-  if(!a || a.status !== 'approved') return;
-  if(!cloud.online || !cloud.fs) return; /* أوفلاين: مفيش كتابة بتتطابور، فبتفضل «معتمدة» لحد أول تحصيل والنت شغال */
-  const M = cloud.fs.mod, F = cloud.fs.db, code = cloud.code;
-  M.updateDoc(M.doc(F, 'restaurants', code, 'approvals', o.id), {
-    status: 'used', usedBy: (currentUser && currentUser.uid) || '', usedAt: Date.now()
-  }).catch(function(e){ console.warn('apr used', e); });
-}
-function decideApproval(id, status){
-  if(!isManagerRole()){ toast('الموافقة للمالك أو المدير'); return; }
-  const a = (cloud.apr || {})[id]; if(!a) return;
-  if(!cloud.online || !cloud.fs){ toast('الموافقة محتاجة اتصال'); return; }
-  const M = cloud.fs.mod, F = cloud.fs.db, code = cloud.code;
-  const patch = { status: status, by: (currentUser && currentUser.uid) || '' };
-  patch[status === 'approved' ? 'approvedAt' : 'rejectedAt'] = Date.now();
-  M.updateDoc(M.doc(F, 'restaurants', code, 'approvals', id), patch)
-    .then(function(){ toast(status === 'approved' ? 'تمت الموافقة' : 'تم الرفض'); })
-    .catch(function(e){ console.warn('apr decide', e); toast('مش تم — حاول تاني'); });
-}
 function renderTeam(){
   const day = state.teamDay || dayKey(Date.now());
   const dEl = $('#teamDate'); if(dEl && dEl.value !== day) dEl.value = day;
@@ -5044,9 +4747,7 @@ function renderTeam(){
   T.orders.forEach(o => {
     (o.discountLog || []).forEach(e => events.push({at:e.at, ic:'−', t:(e.act === 'clear' ? 'اتشال خصم' : 'خصم') + ' على #' + o.code,
       who:e.by, note:(e.reason ? e.reason + ' · ' : '') + whereLabel(o), amt: e.act === 'clear' ? 0 : (Number(e.amount) || 0)}));
-    (o.voids || []).forEach(v => { const it = (o.items||[])[Number(v.lineIndex)] || {}; events.push({at:v.at, ic:'✕', t:'شيل ' + (it.name||'سطر') + ' ×' + v.qty + ' من #' + o.code,
-      who:v.by, note:(v.reason||''), amt:(Number(it.price)||0)*(Number(v.qty)||0)}); });
-    removedOf(o).forEach(r => events.push({at:r.at, ic:'✕', t:'شيل ' + r.name + ' ×' + r.qty + ' من #' + o.code,
+    (o.removed || []).forEach(r => events.push({at:r.at, ic:'✕', t:'شيل ' + r.name + ' ×' + r.qty + ' من #' + o.code,
       who:r.by, note:(r.reason || '') + ' · ' + whereLabel(o), amt:Number(r.amount) || 0}));
     if(o.status === 'canceled') events.push({at:o.canceledAt || o.createdAt, ic:'!',
       t:'إلغاء #' + o.code + (o.kitchenStarted ? ' — المطبخ كان بدأ' : ' — قبل المطبخ'),
@@ -5067,7 +4768,7 @@ function renderTeam(){
     const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
     const byM = m => paid.reduce((a,o) => a + orderPayments(o).filter(p=>p.method===m).reduce((x,p)=>x+(Number(p.amount)||0),0), 0);
     const cashIn = byM('cash'), cardIn = byM('card'), walIn = byM('wallet'), trIn = byM('transfer');
-    const disc = os.reduce((a,o) => a + Math.max(0, Number((discOf(o) || {}).amount) || 0), 0);
+    const disc = os.reduce((a,o) => a + Math.max(0, Number(o.discount && o.discount.amount) || 0), 0);
     const canc = os.filter(o => o.status === 'canceled');
     const cancAmt = canc.reduce((a,o) => a + orderMoney(o), 0);
     return `<div class="teamrow">
@@ -5260,14 +4961,12 @@ function renderReports(){
   /* الأرباح: تكلفة كل صنف من المنيو */
   const costOf = name => { const m = db.menu.find(x => x.name === name); return m ? (Number(m.cost) || 0) : 0; };
   const profitMap = {};
-  paid.forEach(o => o.items.forEach((i, ix) => {
+  paid.forEach(o => o.items.forEach(i => {
     const k = i.name;
-    /* الكمية بعد خصم اللي اتشال (voids) — السطور نفسها مابتتغيرش */
-    const q = Math.max(0, (Number(i.qty)||0) - voidQtyFor(o, ix));
     profitMap[k] = profitMap[k] || {name:k, qty:0, sales:0, cost:0};
-    profitMap[k].qty += q;
-    profitMap[k].sales += q * i.price;
-    profitMap[k].cost += q * costOf(i.name);
+    profitMap[k].qty += i.qty;
+    profitMap[k].sales += i.qty * i.price;
+    profitMap[k].cost += i.qty * costOf(i.name);
   }));
   const profitRows = Object.values(profitMap).map(r => Object.assign(r, {profit: r.sales - r.cost, margin: r.sales ? (r.sales - r.cost) / r.sales * 100 : 0}))
     .sort((a,b) => b.profit - a.profit);
@@ -5285,12 +4984,11 @@ function renderReports(){
 
   /* أشهر الأصناف */
   const map = {};
-  live.forEach(o => o.items.forEach((i, ix) => {
+  live.forEach(o => o.items.forEach(i => {
     const k = i.name;
-    const q = Math.max(0, (Number(i.qty)||0) - voidQtyFor(o, ix));
     map[k] = map[k] || {name:k, qty:0, amount:0};
-    map[k].qty += q;
-    map[k].amount += q * i.price;
+    map[k].qty += i.qty;
+    map[k].amount += i.qty * i.price;
   }));
   const top = Object.values(map).sort((a,b)=> b.qty - a.qty || b.amount - a.amount).slice(0,8);
   const maxQty = top.length ? top[0].qty : 1;
@@ -5314,9 +5012,8 @@ function renderReports(){
     S(k).count++;
     if(o.status === 'paid') S(k).paid += orderMoney(o);
     else S(k).open += orderMoney(o);
-    const _sd = discOf(o);
-    if(_sd) S(_sd.by || k).disc += Math.max(0, Number(_sd.amount) || 0);
-    removedOf(o).forEach(r => { S(r.by || k).rem += Math.max(0, Number(r.amount) || 0); });
+    if(o.discount) S(o.discount.by || k).disc += Math.max(0, Number(o.discount.amount) || 0);
+    (o.removed || []).forEach(r => { S(r.by || k).rem += Math.max(0, Number(r.amount) || 0); });
   });
   canceled.forEach(o => { S(o.canceledBy || 'من غير تسجيل').canc += orderMoney(o); });
 
@@ -5740,27 +5437,18 @@ function renderCust(){
   el.innerHTML = head + `<div class="cust-wrap">
     <div class="cats">${cats.map(c=>`<button class="${CM.cat===c.id?'on':''}" onclick="CM.cat=this.dataset.a;renderCust()" data-a="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
     ${rows || '<div class="cust-empty">مفيش أصناف</div>'}
-    ${CM.msg ? `<div class="cust-msg" style="margin:10px 0;padding:10px 12px;border-radius:10px;background:#fff4e5;color:#8a5a00;font-size:13px;line-height:1.7">${esc(CM.msg)}</div>` : ''}
   </div>
   ${CM.cart.length ? `<div class="cust-bar"><div class="in">
-      <div class="sum">${custCount()} صنف${CM.cart.length >= CUST_MAX_ITEMS ? ' · وصلت الحد' : ''}<b>${money(custTotal())}</b></div>
+      <div class="sum">${custCount()} صنف<b>${money(custTotal())}</b></div>
       <button class="btn gold" onclick="CM.step='form';renderCust()">أكمل الطلب</button>
     </div></div>` : ''}`;
 }
 
-/* سقف الأوردر ٢٠ صنف — نفس سقف القواعد. الزائر بيتوقف هنا قبل ما الطلب يتبني. */
-const CUST_MAX_ITEMS = 20;
-const CUST_MAX_MSG = 'الأوردر أكبر من ٢٠ صنف — قسّمه على أوردرين.';
-function custCanAdd(cartLen){ return Number(cartLen) < CUST_MAX_ITEMS; }
 function custQty(id, d){
   const m = (CM.menu.menu || []).find(x => x.id === id); if(!m) return;
   const line = CM.cart.find(i => i.id === id);
-  if(line){ line.qty += d; if(line.qty <= 0) CM.cart = CM.cart.filter(i => i.id !== id); CM.msg = ''; }
-  else if(d > 0){
-    if(!custCanAdd(CM.cart.length)){ CM.msg = CUST_MAX_MSG; renderCust(); return; }
-    CM.cart.push({id, name:m.name, price:m.price, qty:1});
-    CM.msg = '';
-  }
+  if(line){ line.qty += d; if(line.qty <= 0) CM.cart = CM.cart.filter(i => i.id !== id); }
+  else if(d > 0) CM.cart.push({id, name:m.name, price:m.price, qty:1});
   renderCust();
 }
 
@@ -5773,7 +5461,6 @@ async function sendCustOrder(){
   if(!name){ CM.err = 'اكتب اسمك'; renderCust(); return; }
   if(phone.replace(/\D/g,'').length < 8){ CM.err = 'اكتب رقم موبايل صح'; renderCust(); return; }
   if(!CM.cart.length){ CM.step = 'menu'; renderCust(); return; }
-  if(CM.cart.length > CUST_MAX_ITEMS){ const _m = 'الأوردر فيه ' + CM.cart.length + ' صنف والحد ٢٠ — قسّمه على أوردرين'; CM.err = _m; CM.step = 'menu'; CM.msg = _m; renderCust(); return; }
   CM.err = ''; CM.busy = true; renderCust();
   const id = 'qr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   /* الطلب بيطلع من غير أي فلوس: لا سعر ولا إجمالي ولا رقم فاتورة.
@@ -5799,7 +5486,7 @@ async function sendCustOrder(){
 /* ================= CLOUD SYNC (Firebase) ================= */
 const CFG = window.FURSAN_CLOUD || {};
 const CODE_KEY = 'fursan_rest_code';
-const cloud = { code:null, online:false, fs:null, lastMeta:null, lastPublic:null, lastOrders:{}, seedOrders:false, apr:{} };
+const cloud = { code:null, online:false, fs:null, lastMeta:null, lastPublic:null, lastOrders:{}, seedOrders:false };
 
 /* ترتيب المفاتيح ثابت عشان المقارنة متلفش على الفاضي وتعمل كتابة لا نهائية */
 function stable(v){
@@ -5819,7 +5506,6 @@ function refresh(){
   else if(state.view==='invoice') renderInvoiceView();
   else if(state.view==='reports') renderReports();
   else if(state.view==='team') renderTeam();
-  else if(state.view==='approvals') renderApprovals();
   const g = $('#gate'), gb = $('#gateBox');
   if(g && gb && !session && g.classList.contains('on')){
     const mode = joinToken ? 'join' : authMode;
@@ -5847,32 +5533,6 @@ function setSync(st){
 }
 
 /* بيرفع اللي اتغيّر بس: المنيو والترابيزات والإعدادات في مستند، وكل أوردر في مستند لوحده */
-/* === SYNC-LOGIC-START ===
-   قرارات المزامنة كدوال نقية (مفيش DOM ولا Firestore هنا) عشان تتختبر بـnode.
-   أي تغيير في السلوك لازم يعدي من هنا. */
-function syncPushList(cur, last, tomb){
-  const out = [];
-  for(const id in cur){ if(!tomb[id] && last[id] !== cur[id]) out.push(id); }
-  return out;
-}
-function syncDeleteList(cur, last){
-  const out = [];
-  for(const id in last){ if(!cur[id]) out.push(id); }
-  return out;
-}
-function syncKeep(list, tomb){
-  return (list || []).filter(function(o){ return o && !tomb[o.id]; });
-}
-function syncSeed(localOrders, tomb){
-  return (localOrders || []).filter(function(o){ return o && !tomb[o.id]; });
-}
-function syncMergeTomb(tomb, ids, now){
-  const t = Object.assign({}, tomb || {});
-  (ids || []).forEach(function(id){ if(!t[id]) t[id] = now; });
-  return t;
-}
-/* === SYNC-LOGIC-END === */
-
 function cloudPush(){
   if(!cloud.online || !cloud.fs) return;
   const M = cloud.fs.mod, F = cloud.fs.db, code = cloud.code;
@@ -5894,8 +5554,8 @@ function cloudPush(){
   const cur = {};
   db.orders.forEach(o => { cur[o.id] = stable(o); });
   (db.shifts || []).forEach(s => { cur[s.id] = stable(s); });
-  syncPushList(cur, cloud.lastOrders, db.tomb).forEach(function(id){
-    {
+  for(const id in cur){
+    if(cloud.lastOrders[id] !== cur[id]){
       const isNew = !(id in cloud.lastOrders);
       cloud.lastOrders[id] = cur[id];
       const raw = db.orders.find(o => o.id === id) || (db.shifts || []).find(s => s.id === id);
@@ -5906,24 +5566,13 @@ function cloudPush(){
           .catch(e=>console.warn('usage', e));
       }
     }
-  });
-  syncDeleteList(cur, cloud.lastOrders).forEach(function(id){
-    {
+  }
+  for(const id in cloud.lastOrders){
+    if(!cur[id]){
       delete cloud.lastOrders[id];
-      /* بنسيب شاهد حذف على السيرفر قبل المسح — عشان الأجهزة التانية ماترجّعهوش */
-      /* الشاهد والمسح في batch واحد — إما الاتنين أو مفيش */
-      if(!db.tomb[id]){
-        db.tomb[id] = Date.now();
-        saveLocal();
-        const b = FS.writeBatch(DB);
-        b.set(M.doc(F,'restaurants',code,'tombstones',id), {at: db.tomb[id], by: (currentUser && currentUser.uid) || 'unknown'});
-        b.delete(M.doc(F,'restaurants',code,'orders',id));
-        b.commit().catch(e=>console.warn('tomb batch', e));
-      } else {
-        M.deleteDoc(M.doc(F,'restaurants',code,'orders',id)).catch(()=>{});
-      }
+      M.deleteDoc(M.doc(F,'restaurants',code,'orders',id)).catch(()=>{});
     }
-  });
+  }
 }
 
 async function connectCloud(){
@@ -5979,20 +5628,17 @@ async function connectCloud(){
       if(cloud.seedOrders){
         cloud.seedOrders = false;
         if(!list.length && localOrders.length){
-          const live = syncSeed(localOrders, db.tomb);
-          live.forEach(o => {
+          localOrders.forEach(o => {
             cloud.lastOrders[o.id] = stable(o);
             fsMod.setDoc(fsMod.doc(F,'restaurants',code,'orders',o.id), o).catch(()=>{});
           });
-          db.orders = live;
+          db.orders = localOrders;
           saveLocal(); refresh(); setSync('online');
           return;
         }
       }
-      /* اللي عليه شاهد حذف بيتشال من عندنا مهما كان الجهاز شايله */
-      const kept = syncKeep(list, db.tomb);
-      kept.sort((a,b) => (a.createdAt||0) - (b.createdAt||0));
-      db.orders = kept;
+      list.sort((a,b) => (a.createdAt||0) - (b.createdAt||0));
+      db.orders = list;
       db.shifts = shifts;
       cloud.lastOrders = map;
       /* طلبات المنيو بالـ QR بتيجي من غير رقم فاتورة — بناخدلها رقم من عدّاد المطعم */
@@ -6008,80 +5654,12 @@ async function connectCloud(){
       }
       saveLocal(); refresh(); setSync('online');
     }, e => { console.warn('orders', e); setSync((e && e.code === 'permission-denied') ? 'denied' : 'offline'); });
-
-    /* شواهد الحذف: بتوصل من أي جهاز، وبتشيل السجل من عندنا نهائي */
-    const tombRef = fsMod.collection(F, 'restaurants', code, 'tombstones');
-    fsMod.onSnapshot(tombRef, snap => {
-      const ids = [];
-      const ats = {};
-      snap.forEach(d => { if(!db.tomb[d.id]){ ids.push(d.id); ats[d.id] = Number((d.data() || {}).at) || Date.now(); } });
-      let changed = ids.length > 0;
-      if(changed){ ids.forEach(id => { db.tomb = syncMergeTomb(db.tomb, [id], ats[id]); }); }
-      if(changed){
-        const before = (db.orders || []).length;
-        db.orders = (db.orders || []).filter(o => !db.tomb[o.id]);
-        saveLocal();
-        if(db.orders.length !== before) refresh();
-      }
-    }, e => { console.warn('tombstones', e); tombSyncFailed(e); });
-
-    /* موافقات الفلوس: الخصم والشيل بيقروا من هنا، مش من مستند الأوردر */
-    const aprRef = fsMod.collection(F, 'restaurants', code, 'approvals');
-    fsMod.onSnapshot(aprRef, snap => {
-      const m = {};
-      snap.forEach(d => { m[d.id] = Object.assign({}, d.data(), {id: d.id}); });
-      cloud.apr = m;
-      db.aprSnap = m; /* نسخة محلية: الأوفلاين بيلاقي الخصم المعتمد */
-      saveLocal(); refresh();
-    }, e => { console.warn('approvals', e); });
   }catch(e){
     console.warn('connect', e);
     setSync('offline');
   }
 }
 
-/* ==== net-listeners:start ==== */
-/* الشبكة بتقطع وترجع من غير ما حد يقول. من غير الربط ده cloud.online بيفضل
-   «متصل» بعد ما النت يقطع، فشاشة الموافقات بتفضل شايفة قائمة قديمة. */
-window.addEventListener('offline', function(){
-  setSync('offline');
-  if(state && state.view === 'approvals') renderApprovals();
-});
-window.addEventListener('online', function(){
-  setSync('connecting');
-});
-/* ==== net-listeners:end ==== */
-
-/* فشل سحب الشواهد معناه إننا مش ضامنين إن الأوردرات المتمسوحة اختفت من الجهاز ده.
-   بنعلّم الحالة وبنظهر شريط، وبنمنع تحصيل الأوردرات لحد ما الشواهد ترجع. */
-function tombSyncFailed(e){
-  cloud.tombBroken = true;
-  const el = $('#tombBar');
-  if(el){ el.className = 'tomb-bar on'; el.textContent = 'الشواهد مش بتوصل — الأوردرات المتمسوحة ممكن تكون لسه ظاهرة. متحصّلش لحد ما النت يرجع.'; }
-}
-function tombSyncOk(){
-  cloud.tombBroken = false;
-  const el = $('#tombBar');
-  if(el){ el.className = 'tomb-bar'; el.textContent = ''; }
-}
-/* تسوية وردية: لكل موظف، المستحق مقابل المحصّل — بتكشف الفاتورة اللي اتقفلت بأقل من حقها */
-function shiftRecon(day){
-  const rows = {};
-  (db.orders || []).forEach(function(o){
-    if(!o || o.status !== 'paid') return;
-    if(day && dayKey(o.paidAt || o.createdAt || 0) !== day) return;
-    const who = o.paidById || o.paidBy || '—';
-    if(!rows[who]) rows[who] = { who: who, name: o.paidBy || '—', orders: 0, due: 0, collected: 0 };
-    rows[who].orders += 1;
-    rows[who].due += Math.round(orderTotal(o).total * 100) / 100;
-    rows[who].collected += Math.round((Number(o.paid) || 0) * 100) / 100;
-  });
-  return Object.keys(rows).map(function(k){
-    const r = rows[k];
-    r.gap = Math.round((r.collected - r.due) * 100) / 100;
-    return r;
-  }).sort(function(a2, b2){ return a2.gap - b2.gap; });
-}
 function linkFor(v){
   const u = new URL(location.href);
   u.search = ''; u.hash = '';
