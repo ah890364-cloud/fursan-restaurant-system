@@ -107,11 +107,13 @@ service cloud.firestore {
     function anyStaffWriter() { return myRole() in ['owner', 'manager', 'cashier', 'waiter', 'kitchen']; }
     function staffCreateOk() {
       let k = recKind();
-      return (k == 'invoice' && frontDesk())
+      /* الموظف مايعملش سجل بحساب الزائر — طلبات QR بتتعمل من الجلسة المجهولة بس */
+      let notQr = request.resource.data.get('source', '') != 'qr';
+      return notQr && ((k == 'invoice' && frontDesk())
         || (k == 'patient' && clinical())
         || (k == 'appointment' && anyStaffWriter())
         || (k == 'order' && clinical())
-        || (k == 'shift' && anyStaffWriter());
+        || (k == 'shift' && anyStaffWriter()));
     }
     // المطبخ/التمريض بيغيّروا حالة الطلب بس — مش فلوس ولا بيانات مريض ولا ملاحظات.
     function kitchenFieldsOnly() {
