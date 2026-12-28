@@ -189,7 +189,7 @@ service cloud.firestore {
                 && (removalLogged() || firstPricing())
                 && appendOnly('removed') && appendOnly('discountLog')
                 && appendOnly('payments') && appendOnly('refunds'))
-            || (r == 'waiter' && waiterSafe() && waiterStatusOk() && waiterItemsOk()
+            || (r == 'waiter' && waiterSafe() && waiterStatusOk() && (waiterItemsOk() || firstPricing())
                 && codeLocked() && canceledFrozen() && pricedOnce()
                 && appendOnly('removed') && appendOnly('discountLog'))
             || (r == 'kitchen' && kitchenFieldsOnly()));
