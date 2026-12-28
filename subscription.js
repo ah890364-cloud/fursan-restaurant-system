@@ -344,8 +344,7 @@
       '<img class="fsl-crest" src="crest-header.webp" alt="">' +
       '<div class="fsl-kicker">الفـرسـان</div>' +
       '<h2 class="fsl-title">الحساب متوقف</h2>' +
-      '<p class="fsl-lead">اشتراك «' + esc(state.name || 'النشاط') + '» خلص. كلّم صاحب ' + esc(state.kindLabel || 'المطعم') +
-      ' عشان يجدده وترجع تكمل شغل.</p>' +
+      '<p class="fsl-lead">الحساب متوقف، كلّم صاحب السيستم.</p>' +
       (state.code ? '<div class="fsl-code">كود الحساب: <b dir="ltr">' + esc(state.code) + '</b></div>' : '') +
       '<button class="fsl-btn out" id="fslOut">تسجيل الخروج</button>' +
       '</div>';
