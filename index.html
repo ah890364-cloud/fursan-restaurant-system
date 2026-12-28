@@ -4667,7 +4667,12 @@ function renderTeam(){
   const shiftRows = T.shifts.length ? T.shifts.map(s => {
     const end = s.endedAt || Date.now();
     const inWin = o => { const t = o.paidAt || o.createdAt || 0; return t >= s.startedAt && t <= end; };
-    const os = db.orders.filter(o => inWin(o) && (!s.staffId || o.staffId === s.staffId));
+    /* كارت الشيفت لازم يطابق كارت الفريق: لو العامل عنده شيفت واحد بس في اليوم،
+       بنحسب على أوردراته كلها في اليوم (والوقت بيتعرض تحت كت-info).
+       لو عنده أكتر من شيفت، كل شيفت بياخد أوردراته في وقته بس ومجموعهم = اليوم. */
+    const myShiftsToday = T.shifts.filter(x => x.staffId === s.staffId);
+    const dayWide = myShiftsToday.length <= 1;
+    const os = T.orders.filter(o => o.source !== 'qr' && (!s.staffId || o.staffId === s.staffId) && (dayWide || inWin(o)));
     const paid = os.filter(o => o.status === 'paid');
     const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
     const byM = m => paid.reduce((a,o) => a + orderPayments(o).filter(p=>p.method===m).reduce((x,p)=>x+(Number(p.amount)||0),0), 0);
