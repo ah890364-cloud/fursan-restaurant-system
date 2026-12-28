@@ -71,7 +71,7 @@ describe('٢) السجلات إضافة بس', () => {
   });
 
   it('تسعير طلب QR (نفس عدد السطور + pricedAt) بيعدي للكاشير', async () => {
-    await h.seed(`restaurants/${RID}/orders/o-qr`, base({ id: 'o-qr', code: '', items: [{ id: 'm1', qty: 1 }] }));
+    await h.seed(`restaurants/${RID}/orders/o-qr`, base({ id: 'o-qr', source: 'qr', code: '', items: [{ id: 'm1', qty: 1 }] }));
     await assertSucceeds(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-qr`), {
       code: 1005, items: [{ id: 'm1', name: 'برجر', price: 100, qty: 1, notes: '' }], pricedAt: Date.now()
     }));

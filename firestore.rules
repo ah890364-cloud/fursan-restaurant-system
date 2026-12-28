@@ -175,9 +175,12 @@ service cloud.firestore {
       let oldP = resource.data.get('pricedAt', 0);
       return oldP == 0 || request.resource.data.get('pricedAt', 0) == oldP;
     }
-    // أول تسعير لطلب QR: نفس عدد السطور + pricedAt بيتحط لأول مرة.
+    // أول تسعير لطلب QR بس: السجل أصله طلب QR، وعمره ما اتسعّر، ونفس عدد السطور،
+    // وpricedAt بيتحط لأول مرة. كده الويتر يسعّر طلب QR من موبايله
+    // من غير ما يفتح باب لتغيير أسعار أوردر عادي.
     function firstPricing() {
-      return resource.data.get('pricedAt', 0) == 0
+      return resource.data.get('source', '') == 'qr'
+        && !('pricedAt' in resource.data)
         && request.resource.data.get('pricedAt', 0) != 0
         && request.resource.data.get('items', []).size() == resource.data.get('items', []).size();
     }
