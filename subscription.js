@@ -10,9 +10,11 @@
 
   var DEFAULTS = {
     ownerEmail: 'ah890364@gmail.com',
-    whatsapp: '201021332453',   /* واتساب الفرسان — بيتبعت عليه إثبات التحويل */
-    vodafone: '01228795861',    /* فودافون كاش */
-    instapay: '01228795861',    /* إنستاباي */
+    /* الأرقام اللي الفلوس بتتحول عليها، وكل رقم بيتبعت عليه واتساب إثبات التحويل */
+    accounts: [
+      { label: 'فودافون كاش / إنستاباي', number: '01228795861', wa: '20101228795861' },
+      { label: 'فودافون كاش / إنستاباي', number: '01021332453', wa: '201021332453' }
+    ],
     trialDays: 7,
     plans: [
       { id: 'm1', label: 'شهر', months: 1, price: 500 },
@@ -78,8 +80,8 @@
       lastPay: 0, lastPlan: '', amount: 0, payCount: 0, trial: true
     };
   }
-  function waLink(msg) {
-    var phone = String(CFG.whatsapp || '').replace(/\D/g, '');
+  function waLink(msg, wa) {
+    var phone = String(wa || (CFG.accounts && CFG.accounts[0] && CFG.accounts[0].wa) || '').replace(/\D/g, '');
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(msg);
   }
   function copyText(t) {
@@ -159,11 +161,13 @@
     'box-shadow:0 0 0 2px rgba(217,178,95,.22)}',
     '.fsl-pay{display:flex;flex-direction:column;gap:8px}',
     '.fsl-row{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.04);',
-    'border:1px solid rgba(217,178,95,.2);border-radius:13px;padding:10px 12px;text-align:right}',
-    '.fsl-row .lbl{font-size:12px;color:#c9bb99;flex:1}',
-    '.fsl-row .val{font-size:15px;font-weight:900;color:#fff;letter-spacing:.5px;direction:ltr}',
-    '.fsl-row button{font:inherit;font-size:11.5px;font-weight:800;color:#f6dfa0;background:transparent;',
-    'border:1px solid rgba(217,178,95,.45);border-radius:9px;padding:5px 10px;cursor:pointer}',
+    'border:1px solid rgba(217,178,95,.2);border-radius:13px;padding:10px 12px}',
+    '.fsl-num{flex:1;text-align:right;min-width:0}',
+    '.fsl-num .lbl{display:block;font-size:11px;color:#c9bb99;margin-bottom:2px}',
+    '.fsl-num .val{font-size:15.5px;font-weight:900;color:#fff;letter-spacing:.5px;direction:ltr;display:block}',
+    '.fsl-row button,.fsl-row a{font:inherit;font-size:11.5px;font-weight:800;color:#f6dfa0;background:transparent;',
+    'border:1px solid rgba(217,178,95,.45);border-radius:9px;padding:7px 10px;cursor:pointer;text-decoration:none;white-space:nowrap}',
+    '.fsl-row a.wa-mini{background:linear-gradient(180deg,#25d366,#128c3f);color:#04180c;border-color:#128c3f}',
     '.fsl-hint{font-size:12.5px;line-height:1.75;color:#b7a986;margin:12px 4px 12px}',
     '.fsl-hint b{color:#f6dfa0}',
     '.fsl-btn{display:block;width:100%;border:0;border-radius:14px;padding:14px 12px;font:inherit;',
@@ -226,18 +230,18 @@
       (state.code ? '<div class="fsl-code">كود الحساب: <b dir="ltr">' + esc(state.code) + '</b></div>' : '') +
       '<div class="fsl-sec">اختار الباقة</div>' +
       '<div class="fsl-plans">' + plansHtml + '</div>' +
-      '<div class="fsl-sec">حوّل على</div>' +
-      '<div class="fsl-pay">' +
-      '<div class="fsl-row"><span class="lbl">فودافون كاش</span><b class="val" dir="ltr">' + esc(CFG.vodafone) + '</b>' +
-      '<button data-copy="' + esc(String(CFG.vodafone).replace(/\s/g, '')) + '">نسخ</button></div>' +
-      '<div class="fsl-row"><span class="lbl">إنستاباي</span><b class="val" dir="ltr">' + esc(CFG.instapay) + '</b>' +
-      '<button data-copy="' + esc(String(CFG.instapay).replace(/\s/g, '')) + '">نسخ</button></div>' +
-      '</div>' +
-      '<p class="fsl-hint">حوّل <b id="fslAmt">' + money(plan.price) + '</b> وبعدها ابعت صورة التحويل على واتساب، والاشتراك بيتفعّل في نفس اليوم.</p>' +
-      '<a class="fsl-btn wa" id="fslWa" href="' + esc(waLink(waMessage())) + '" target="_blank" rel="noopener">ابعت إثبات التحويل على واتساب</a>' +
+      '<div class="fsl-sec">حوّل على أي رقم من الاتنين</div>' +
+      '<div class="fsl-pay">' + CFG.accounts.map(function (a) {
+        return '<div class="fsl-row">' +
+          '<div class="fsl-num"><span class="lbl">' + esc(a.label) + '</span><b class="val" dir="ltr">' + esc(a.number) + '</b></div>' +
+          '<button data-copy="' + esc(String(a.number).replace(/\s/g, '')) + '">نسخ</button>' +
+          '<a class="wa-mini" href="' + esc(waLink(waMessage(), a.wa)) + '" target="_blank" rel="noopener">واتساب</a>' +
+          '</div>';
+      }).join('') + '</div>' +
+      '<p class="fsl-hint">حوّل <b>' + money(plan.price) + '</b> على أي رقم من الاتنين، وبعدها دوس «واتساب» جنب نفس الرقم وابعت صورة التحويل. الاشتراك بيتفعّل في نفس اليوم.</p>' +
       '<button class="fsl-btn check" id="fslCheck">تحقّق من التجديد</button>' +
       '<button class="fsl-btn out" id="fslOut">تسجيل الخروج</button>' +
-      '<div class="fsl-foot">محتاج مساعدة؟ واتساب ' + esc(CFG.whatsapp) + '</div>' +
+      '<div class="fsl-foot">محتاج مساعدة؟ كلّمنا على نفس الأرقام.</div>' +
       '</div>';
 
     var plans = w.querySelectorAll('[data-plan]');
