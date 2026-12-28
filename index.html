@@ -121,8 +121,8 @@ nav.tabs button .ic{font-size:15px}
 nav.bottom{position:fixed;bottom:0;inset-inline:0;z-index:45;display:grid;grid-template-columns:repeat(7,1fr);
   background-color:#08080d;
   border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
-nav.bottom button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 1px;font-size:9.5px;
-  font-weight:700;color:var(--muted);border-radius:12px}
+nav.bottom button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 1px;font-size:8.8px;
+  font-weight:700;color:var(--muted);border-radius:12px;white-space:nowrap;overflow:hidden;min-width:0}
 nav.bottom button .ic{font-size:19px;line-height:1}
 nav.bottom button.on{color:var(--gold2);background:rgba(217,178,95,.10)}
 @media(min-width:860px){nav.bottom{display:none}}
@@ -306,6 +306,30 @@ main{padding:18px 0 104px;position:relative;z-index:1}
 .bar{height:6px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:6px}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold3),var(--gold2));border-radius:99px}
 .rrow.bad b{color:#ffb4ae}
+
+/* team + loss watch */
+.teamrow{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-bottom:1px dashed rgba(255,255,255,.07)}
+.teamrow:last-child{border-bottom:0}
+.teamrow .who2{flex:1;min-width:0}
+.teamrow .who2>b{font-size:14px;display:block}
+.teamrow .who2>small{display:block;color:var(--muted);font-size:11.5px;margin-top:3px;line-height:1.6}
+.teamrow .fig{text-align:end;flex:0 0 auto}
+.teamrow .fig b{display:block;color:var(--gold2);font-size:15px;white-space:nowrap}
+.teamrow .fig small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.mini{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px;max-width:560px}
+@media(min-width:900px){.mini{grid-template-columns:repeat(3,1fr)}}
+.mini span{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:9px;padding:5px 8px;background:rgba(255,255,255,.02)}
+.mini span b{color:var(--txt);font-weight:800;font-size:11.5px}
+.loss{border-color:rgba(224,101,92,.35)!important;background:linear-gradient(180deg,rgba(224,101,92,.07),rgba(224,101,92,.01))!important}
+.loss h3{color:#ffb4ae}
+.evrow{display:flex;gap:9px;align-items:flex-start;padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.07);font-size:13px}
+.evrow:last-child{border-bottom:0}
+.evrow .evic{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:13px;flex:0 0 auto;border:1px solid var(--line);background:var(--panel3)}
+.evrow .evt{flex:1;min-width:0}
+.evrow .evt b{font-size:13px;display:block;font-weight:700}
+.evrow .evt small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.evrow .amt{color:#ffb4ae;font-weight:800;white-space:nowrap;font-size:12.5px}
+.shiftnow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 
 /* external orders (delivery / takeaway) */
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
@@ -528,6 +552,22 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
     <div id="invoiceWrap"></div>
   </section>
 
+  <!-- ================= TEAM ================= -->
+  <section class="view" id="view-team">
+    <div class="page-head">
+      <div>
+        <h2>الفريق</h2>
+        <p>كل عامل وسطره: أوردراته، خصوماته، الأصناف اللي شالها، إلغاءاته، ووقت شغله.</p>
+      </div>
+      <div class="toolbar">
+        <input type="date" id="teamDate" onchange="state.teamDay=this.value;renderTeam()" style="padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);font-weight:700">
+        <button class="btn ghost" onclick="printShift()">طباعة تقرير الشيفت</button>
+        <button class="btn ghost" onclick="renderTeam()">تحديث</button>
+      </div>
+    </div>
+    <div id="teamWrap"></div>
+  </section>
+
   <!-- ================= REPORTS ================= -->
   <section class="view" id="view-reports">
     <div class="page-head">
@@ -537,6 +577,7 @@ footer.site{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 0
       </div>
       <div class="toolbar">
         <input type="date" id="repDate" onchange="state.repDay=this.value;renderReports()" style="padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);font-weight:700">
+        <button class="btn ghost" onclick="go('team')">شاشة الفريق</button>
         <button class="btn ghost" onclick="renderReports()">تحديث</button>
       </div>
     </div>
@@ -2895,16 +2936,18 @@ const ICO = {
   pencil:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/></svg>',
   report:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></svg>',
-  delivery:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h9l2.5 4H18a2 2 0 0 1 2 2v4h-2.6"/><path d="M3 6v10h2.4"/><circle cx="7.6" cy="18" r="1.8"/><circle cx="17.4" cy="18" r="1.8"/><path d="M9.4 18h6"/></svg>'
+  delivery:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h9l2.5 4H18a2 2 0 0 1 2 2v4h-2.6"/><path d="M3 6v10h2.4"/><circle cx="7.6" cy="18" r="1.8"/><circle cx="17.4" cy="18" r="1.8"/><path d="M9.4 18h6"/></svg>',
+  team:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.2 20a5.8 5.8 0 0 1 11.6 0"/><circle cx="17.5" cy="9.5" r="2.4"/><path d="M15.5 14.2a4.6 4.6 0 0 1 5.3 4.4"/></svg>'
 };
 const VIEWS = [
-  {id:'tables',  label:'الترابيزات', ic:ICO.tables},
-  {id:'order',   label:'أوردر',     ic:ICO.order},
-  {id:'ext',     label:'خارجي',     ic:ICO.delivery},
-  {id:'kitchen', label:'المطبخ',    ic:ICO.kitchen},
-  {id:'invoice', label:'الفاتورة',  ic:ICO.invoice},
-  {id:'reports', label:'التقارير',  ic:ICO.report},
-  {id:'menu',    label:'المنيو',    ic:ICO.menu}
+  {id:'tables',  label:'الترابيزات', short:'ترابيزات', ic:ICO.tables},
+  {id:'order',   label:'أوردر',     short:'أوردر', ic:ICO.order},
+  {id:'ext',     label:'خارجي',     short:'خارجي', ic:ICO.delivery},
+  {id:'kitchen', label:'المطبخ',    short:'مطبخ', ic:ICO.kitchen},
+  {id:'invoice', label:'الفاتورة',  short:'فاتورة', ic:ICO.invoice},
+  {id:'reports', label:'التقارير',  short:'تقارير', ic:ICO.report},
+  {id:'team',    label:'الفريق',    short:'الفريق', ic:ICO.team},
+  {id:'menu',    label:'المنيو',    short:'منيو', ic:ICO.menu}
 ];
 
 function seedData(){
@@ -2946,18 +2989,20 @@ function seedData(){
       {name:'شاي', price:15, qty:2, notes:'سكر زيادة'}
     ], note:'الطلب سريع'
   }];
-  return {settings:{name:'مطعم الفرسان', phone:'01021332453', service:12, counter:1003}, cats, menu, tables, orders};
+  return {settings:{name:'مطعم الفرسان', phone:'01021332453', service:12, counter:1003}, cats, menu, tables, orders, shifts:[]};
 }
 
 let db;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch(e){ db = null; }
 if(!db || !db.menu || !db.menu.length){ db = seedData(); }
+if(!Array.isArray(db.orders)) db.orders = [];
+if(!Array.isArray(db.shifts)) db.shifts = [];
 function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
 /* كل تعديل بيمر من هنا: بيتحفظ محليًا وبيتبعت للسيرفر لو الجهاز مربوط بمطعم */
 function save(){ saveLocal(); cloudPush(); }
 saveLocal();
 
-let state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:'', repDay:null,
+let state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:'', repDay:null, teamDay:null,
   ext:{type:'delivery', cat:'all', customer:{name:'', phone:'', address:''}, fee:0, items:[], note:''}};
 
 /* ---------- helpers ---------- */
@@ -2992,13 +3037,57 @@ function orderTotal(o){
 }
 function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
+/* ---------- تسجيل الحركات: مين عمل إيه وامتى ---------- */
+function actorName(){ return session ? (session.name || session.email || '—') : 'من غير حساب'; }
+function actorId(){ return session ? session.id : null; }
+function pushLog(o, key, entry){
+  if(!Array.isArray(o[key])) o[key] = [];
+  o[key].push(entry);
+  if(o[key].length > 80) o[key] = o[key].slice(-80);
+}
+function hhmm(ts){ return ts ? new Date(ts).toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit',hour12:false}) : '—'; }
+function durTxt(ms){
+  if(!(ms > 0)) return '—';
+  const m = Math.round(ms/60000), h = Math.floor(m/60);
+  return (h ? h + ' س ' : '') + (m % 60) + ' د';
+}
+
+/* ---------- الشيفتات (وقت شغل كل عامل) ---------- */
+function openShiftOf(staffId){
+  return (db.shifts || []).find(s => s.staffId === staffId && !s.endedAt) || null;
+}
+function startShift(){
+  if(!session){ toast('ادخل بحسابك الأول'); return; }
+  if(openShiftOf(session.id)){ toast('الشيفت مفتوح بالفعل'); return; }
+  db.shifts.push({id:uid('sh'), kind:'shift', staffId:session.id, staffName:actorName(), role:session.role,
+    startedAt:Date.now(), endedAt:null, day:dayKey(Date.now())});
+  save(); if(state.view === 'team') renderTeam();
+  toast('بدأ الشيفت — بالتوفيق');
+}
+function endShift(){
+  if(!session){ toast('ادخل بحسابك الأول'); return; }
+  const s = openShiftOf(session.id);
+  if(!s){ toast('مفيش شيفت مفتوح'); return; }
+  s.endedAt = Date.now();
+  save(); if(state.view === 'team') renderTeam();
+  toast('اتقفل الشيفت بعد ' + durTxt(s.endedAt - s.startedAt));
+}
+function closeShiftById(id){
+  const s = (db.shifts || []).find(x => x.id === id);
+  if(!s || s.endedAt) return;
+  s.endedAt = Date.now();
+  s.closedBy = actorName();
+  save(); if(state.view === 'team') renderTeam();
+  toast('اتقفل شيفت ' + s.staffName + ' بعد ' + durTxt(s.endedAt - s.startedAt));
+}
+
 /* ---------- navigation ---------- */
 function buildNav(){
   const list = VIEWS.filter(v => canView(v.id));
   const html = list.map(v=>`<button data-v="${v.id}" onclick="go('${v.id}')"><span class="ic">${v.ic}</span>${v.label}</button>`).join('');
   $('#tabs').innerHTML = html;
   const b = $('#bnav');
-  b.innerHTML = html;
+  b.innerHTML = list.map(v=>`<button data-v="${v.id}" onclick="go('${v.id}')"><span class="ic">${v.ic}</span>${v.short||v.label}</button>`).join('');
   b.style.gridTemplateColumns = 'repeat(' + Math.max(1, list.length) + ',1fr)';
 }
 function go(v){
@@ -3014,6 +3103,7 @@ function go(v){
   if(v==='kitchen') renderKitchen();
   if(v==='invoice') renderInvoiceView();
   if(v==='reports') renderReports();
+  if(v==='team') renderTeam();
   window.scrollTo({top:0, behavior:'smooth'});
 }
 
@@ -3193,7 +3283,7 @@ function sendToKitchen(){
     db.orders.push({id, code:String(db.settings.counter++), tableId:c.tableId, status:'new',
       createdAt:Date.now(), sentAt:Date.now(), items:c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
       note: (($('#orderNote')?.value ?? state.cart.note) || '').trim(),
-      staffId: session ? session.id : null, staffName: session ? session.name : null});
+      staffId: session ? session.id : null, staffName: session ? session.name : null, staffRole: session ? session.role : null});
     state.invOrder = id;
   }
   save(); state.cart = {tableId:null, items:[]};
@@ -3307,7 +3397,7 @@ function sendExt(){
     note: (($('#exNote')?.value || c.note || '')).trim(),
     customer: {name, phone, address: addr},
     deliveryFee: fee, source: 'pos',
-    staffId: session ? session.id : null, staffName: session ? session.name : null
+    staffId: session ? session.id : null, staffName: session ? session.name : null, staffRole: session ? session.role : null
   };
   db.orders.push(o);
   const keepType = c.type, keepCat = c.cat;
@@ -3348,8 +3438,11 @@ function renderKitchen(){
 }
 function advance(id, status){
   const o = db.orders.find(x=>x.id===id); if(!o) return;
-  if(status==='served'){ o.status='served'; state.invOrder=o.id; save(); go('invoice'); return; }
-  o.status = status; save(); renderKitchen();
+  if(status==='served'){ o.status='served'; o.servedAt=Date.now(); o.servedBy=actorName(); state.invOrder=o.id; save(); go('invoice'); return; }
+  o.status = status;
+  if(status==='prep') o.prepAt = Date.now();
+  if(status==='ready') o.readyAt = Date.now();
+  save(); renderKitchen();
   toast(status==='prep'?'الطلب بدأ التحضير':'الطلب جاهز');
 }
 
@@ -3426,10 +3519,16 @@ function renderInvoiceView(){
         <div class="tr"><span>الإجمالي</span><span>${money(sub)}</span></div>
         ${svc ? `<div class="tr"><span>خدمة ${db.settings.service}%</span><span>${money(svc)}</span></div>` : ''}
         ${fee ? `<div class="tr"><span>توصيل</span><span>${money(fee)}</span></div>` : ''}
-        ${disc ? `<div class="tr"><span>خصم${o.discount.reason ? ' — ' + esc(o.discount.reason) : ''}</span><span>− ${money(disc)}</span></div>` : ''}
+        ${disc ? `<div class="tr"><span>خصم${o.discount.reason ? ' — ' + esc(o.discount.reason) : ''}${o.discount.by ? ' · ' + esc(o.discount.by) : ''}</span><span>− ${money(disc)}</span></div>` : ''}
         <div class="tr big"><span>المطلوب</span><span>${money(total)}</span></div>
         ${vatRate() ? `<div class="tr" style="font-size:11.5px"><span>منها ض.ق.م ${vatRate()}%</span><span>${money(vatSplit(total).vat)}</span></div>` : ''}
       </div>
+      ${(o.removed && o.removed.length) ? `<div style="margin-top:8px;border-top:1px dashed #ddd;padding-top:6px">
+        <div style="font-size:10.5px;font-weight:800;color:#a33;margin-bottom:3px">اتشال من الفاتورة قبل الدفع</div>
+        ${o.removed.map(r=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:#666;line-height:1.7">
+          <span>${esc(r.name)} ×${r.qty} — ${esc(r.by||'')} ${hhmm(r.at)}</span><span style="white-space:nowrap">− ${money(r.amount)}</span>
+        </div>`).join('')}
+      </div>` : ''}
       <div class="foot">شكرًا لزيارتكم — ${esc(db.settings.name)}<br>الفاتورة دي تجريبية من نظام الفرسان</div>
     </div>
     <div class="inv-actions">
@@ -3446,7 +3545,8 @@ function renderInvoiceView(){
         <button class="btn gold" style="width:100%" onclick="markPaid('${o.id}')">${o.status==='paid'?'مدفوعة':'تسجيل الدفع'}</button>
       </div>
       ${o.status!=='canceled'?`<button class="btn ghost" onclick="openDiscount('${o.id}')">خصم</button>
-      <button class="btn danger" onclick="cancelOrder('${o.id}')">إلغاء الفاتورة</button>`:`<div class="full"><div class="gerr" style="text-align:center">الفاتورة دي ملغية${o.cancelReason?' — '+esc(o.cancelReason):''}${o.canceledBy?' · '+esc(o.canceledBy):''}</div></div>`}
+      ${o.status!=='paid'?`<button class="btn ghost" onclick="openRemoveItems('${o.id}')">شيل صنف</button>`:''}
+      <button class="btn danger" onclick="cancelOrder('${o.id}')">إلغاء الفاتورة</button>`:`<div class="full"><div class="gerr" style="text-align:center">الفاتورة دي ملغية${o.cancelReason?' — '+esc(o.cancelReason):''}${o.canceledBy?' · '+esc(o.canceledBy):''}${o.kitchenStarted?' · المطبخ كان بدأ فيها':''}</div></div>`}
     </div>`;
 }
 function selectInvoice(id){ state.invOrder = id; renderInvoiceView(); }
@@ -3495,7 +3595,7 @@ function sendReview(id){
 
 function markPaid(id){
   const o = db.orders.find(x=>x.id===id); if(!o) return;
-  o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = session ? session.name : null;
+  o.status = 'paid'; o.paidAt = Date.now(); o.paidBy = actorName(); o.paidById = actorId();
   o.payMethod = ($('#payMethod')?.value) || o.payMethod || 'cash';
   save();
   toast('تم تسجيل الدفع — الترابيزة بقت فاضية');
@@ -3507,9 +3607,9 @@ function markPaid(id){
 /* ---------- AUTH (Firebase: إيميل وباسورد + عضوية بالمطعم) ---------- */
 const ROLE_NAME = {owner:'صاحب المطعم', manager:'مدير', cashier:'كاشير', kitchen:'مطبخ', waiter:'ويتر'};
 const ROLE_VIEWS = {
-  owner:  ['tables','order','ext','kitchen','invoice','reports','menu','qr'],
-  manager:['tables','order','ext','kitchen','invoice','reports','menu','qr'],
-  cashier:['tables','order','ext','invoice','reports'],
+  owner:  ['tables','order','ext','kitchen','invoice','reports','team','menu','qr'],
+  manager:['tables','order','ext','kitchen','invoice','reports','team','menu','qr'],
+  cashier:['tables','order','ext','invoice','reports','team'],
   waiter: ['tables','order','ext'],
   kitchen:['kitchen']
 };
@@ -3635,7 +3735,7 @@ async function onUser(user){
   let lastRid = null;
   try{ lastRid = localStorage.getItem('fursan_rid'); }catch(e){}
   if(lastRid !== member.rid){
-    db = seedData(); db.orders = []; saveLocal();
+    db = seedData(); db.orders = []; db.shifts = []; saveLocal();
     try{ localStorage.setItem('fursan_rid', member.rid); }catch(e){}
   }
   hideGate(); applySession(); buildNav();
@@ -3739,11 +3839,16 @@ async function logout(){
 
 function openWho(){
   if(!session){ renderGate(); showGate(); return; }
+  const myShift = openShiftOf(session.id);
   $('#modalBox').innerHTML = `<h3>${esc(session.name)}</h3>
     <p class="syncnote">${ROLE_NAME[session.role] || session.role}${db.settings && db.settings.name ? ' · ' + esc(db.settings.name) : ''}<br>${esc(session.email || '')}</p>
     <div class="modal-acts" style="flex-direction:column">
+      ${myShift
+        ? `<button class="btn ghost" onclick="endShift();openWho()">إنهاء الشيفت (بدأت ${hhmm(myShift.startedAt)})</button>`
+        : `<button class="btn ghost" onclick="startShift();openWho()">بدء الشيفت</button>`}
       ${isOwner() ? `<button class="btn gold" onclick="openStaff()">العمال والدعوات</button>
       <button class="btn ghost" onclick="openSettings()">إعدادات المطعم</button>` : ''}
+      ${canView('team') ? `<button class="btn ghost" onclick="closeModal();go('team')">الفريق وكشف الضياع</button>` : ''}
       <button class="btn ghost" onclick="logout()">تسجيل الخروج</button>
       <button class="btn ghost" onclick="closeModal()">إغلاق</button>
     </div>`;
@@ -3904,15 +4009,20 @@ function cancelOrder(id){
 }
 function doCancel(id){
   const o = db.orders.find(x => x.id === id); if(!o) return;
+  o.canceledFromStatus = o.status;
+  o.kitchenStarted = !!(o.prepAt || o.readyAt || ['prep','ready','served'].includes(o.status));
   o.status = 'canceled';
   o.canceledAt = Date.now();
-  o.canceledBy = window.__cancelMgr || (session ? session.name : '—');
+  o.canceledBy = window.__cancelMgr || actorName();
+  o.canceledById = actorId();
+  o.canceledByRole = session ? session.role : '';
   o.cancelReason = (($('#cancelWhy')?.value) || '').trim() || 'من غير سبب مسجل';
   save(); closeModal(); toast('تم إلغاء الأوردر');
   if(state.view === 'invoice') renderInvoiceView();
   if(state.view === 'kitchen') renderKitchen();
   if(state.view === 'tables') renderTables();
   if(state.view === 'reports') renderReports();
+  if(state.view === 'team') renderTeam();
 }
 
 /* ---------- DISCOUNT ---------- */
@@ -3941,14 +4051,137 @@ function doDiscount(id){
   if(!(amt > 0)){ if(err) err.textContent = 'اكتب مبلغ أكبر من صفر'; return; }
   const {sub, svc} = orderTotal(o);
   if(amt > sub + svc){ if(err) err.textContent = 'الخصم أكبر من الفاتورة'; return; }
-  o.discount = {amount: amt, reason: (($('#dWhy')?.value) || '').trim(), by: window.__discMgr || (session ? session.name : '—'), at: Date.now()};
+  const why = (($('#dWhy')?.value) || '').trim();
+  const op = actorName();
+  o.discount = {amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', approvedBy: window.__discMgr || null, at: Date.now()};
+  pushLog(o, 'discountLog', {act:'set', amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', at: Date.now()});
   save(); closeModal(); renderInvoiceView(); toast('تم تطبيق خصم ' + money(amt));
 }
 function clearDiscount(id){
   const o = db.orders.find(x => x.id === id); if(!o) return;
+  const prev = Number(o.discount && o.discount.amount) || 0;
+  pushLog(o, 'discountLog', {act:'clear', amount: prev, reason:'', by: actorName(), byId: actorId(), at: Date.now()});
   delete o.discount; save(); closeModal(); renderInvoiceView(); toast('تم شيل الخصم');
 }
 
+/* ---------- شيل صنف من الفاتورة قبل الدفع (بيتسجل باسم اللي شاله) ---------- */
+function openRemoveItems(id){
+  const o = db.orders.find(x => x.id === id); if(!o) return;
+  if(o.status === 'canceled'){ toast('الفاتورة ملغية'); return; }
+  if(o.status === 'paid'){ toast('الفاتورة مدفوعة — استخدم خصم أو إلغاء'); return; }
+  $('#modalBox').innerHTML = `<h3>شيل صنف من #${esc(o.code)}</h3>
+    <p class="syncnote">أي صنف بيتشال بيتسجل باسمك ووقته، ويبان في شاشة الفريق وتقرير الشيفت.</p>
+    ${o.items.map((i,ix)=>`<div class="staffrow">
+      <div class="nm">${esc(i.name)} × ${i.qty}<small>${money(i.price)} · إجمالي ${money(i.price*i.qty)}</small></div>
+      <button class="btn danger sm" onclick="askRemoveItem('${o.id}',${ix})">شيل</button>
+    </div>`).join('') || `<div class="empty">مفيش أصناف في الفاتورة</div>`}
+    <div class="modal-acts"><button class="btn ghost" onclick="closeModal()">إغلاق</button></div>`;
+  showModal();
+}
+function askRemoveItem(orderId, ix){
+  const o = db.orders.find(x => x.id === orderId); if(!o) return;
+  const it = o.items[ix]; if(!it) return;
+  $('#modalBox').innerHTML = `<h3>شيل ${esc(it.name)}</h3>
+    <div class="field"><label>الكمية اللي هتتشال (من ${it.qty})</label>
+      <input id="rmQty" type="number" min="1" max="${it.qty}" step="1" value="${it.qty}" inputmode="numeric"></div>
+    <div class="field"><label>السبب</label><input id="rmWhy" placeholder="مثال: العميل غيّر طلبه"></div>
+    <div class="gerr" id="rmErr"></div>
+    <div class="modal-acts">
+      <button class="btn danger" onclick="doRemoveItem('${orderId}',${ix})">تأكيد الشيل</button>
+      <button class="btn ghost" onclick="openRemoveItems('${orderId}')">رجوع</button>
+    </div>`;
+  showModal();
+  setTimeout(()=>{ const el = $('#rmQty'); if(el){ el.focus(); el.select(); } }, 90);
+}
+function doRemoveItem(orderId, ix){
+  const o = db.orders.find(x => x.id === orderId); if(!o) return;
+  const it = o.items[ix]; if(!it) return;
+  if(o.status === 'paid' || o.status === 'canceled'){ closeModal(); toast('الفاتورة مقفولة'); return; }
+  const qty = Math.floor(Number($('#rmQty')?.value) || 0);
+  if(!(qty >= 1) || qty > it.qty){ const e = $('#rmErr'); if(e) e.textContent = 'اكتب كمية صح'; return; }
+  const reason = (($('#rmWhy')?.value) || '').trim() || 'من غير سبب مسجل';
+  const amount = Math.round(it.price * qty * 100) / 100;
+  pushLog(o, 'removed', {name:it.name, price:it.price, qty, amount, by:actorName(), byId:actorId(), role: session ? session.role : '', at:Date.now(), reason});
+  if(qty >= it.qty) o.items.splice(ix, 1); else it.qty -= qty;
+  o.lastEditAt = Date.now(); o.lastEditBy = actorName();
+  save(); closeModal(); renderInvoiceView();
+  toast('اتشال ' + it.name + ' — اتسجل باسمك');
+}
+
+
+/* ---------- شاشة الفريق وكشف الضياع ---------- */
+function teamPerson(people, key, name, role){
+  if(!key) return null;
+  if(!people[key]) people[key] = {key, name:name||'من غير اسم', role:role||'', orders:0, sales:0, open:0,
+    discAmt:0, discN:0, remAmt:0, remN:0, cancN:0, cancAmt:0};
+  if(role) people[key].role = role;
+  return people[key];
+}
+function teamWork(key, name, day, orders){
+  const id = key.indexOf('u:') === 0 ? key.slice(2) : null;
+  const mine = (db.shifts || []).filter(s => (id ? s.staffId === id : s.staffName === name))
+    .filter(s => dayKey(s.startedAt) === day);
+  if(mine.length){
+    const from = Math.min(...mine.map(s => s.startedAt));
+    const to = Math.max(...mine.map(s => s.endedAt || Date.now()));
+    return {from, to, ms: to - from, open: mine.some(s => !s.endedAt), src:'shift'};
+  }
+  const os = orders.filter(o => (id ? o.staffId === id : o.staffName === name));
+  if(!os.length) return null;
+  const from = Math.min(...os.map(o => o.createdAt || 0));
+  const to = Math.max(...os.map(o => Math.max(o.paidAt || 0, o.canceledAt || 0, o.createdAt || 0)));
+  return {from, to, ms: to - from, open: false, src:'orders'};
+}
+function teamData(day){
+  const inDay = ts => !!ts && dayKey(ts) === day;
+  const orders = db.orders.filter(o => inDay(o.createdAt) || inDay(o.paidAt) || inDay(o.canceledAt));
+  const people = {};
+  let totPaid = 0, totDisc = 0, totCanc = 0, totCancN = 0, totRem = 0, totRemN = 0, qrN = 0, qrAmt = 0;
+  orders.forEach(o => {
+    const val = orderMoney(o);
+    if(o.source === 'qr'){ qrN++; if(o.status === 'paid') qrAmt += val; return; }
+    const p = teamPerson(people, o.staffId ? 'u:' + o.staffId : 'n:' + (o.staffName || 'من غير تسجيل'), o.staffName || 'من غير تسجيل', o.staffRole);
+    if(!p) return;
+    p.orders++;
+    if(o.status === 'paid') p.sales += val;
+    else if(o.status !== 'canceled') p.open += val;
+    if(o.status === 'paid') totPaid += val;
+  });
+  orders.forEach(o => {
+    const val = orderMoney(o);
+    if(o.discount){
+      const amt = Math.max(0, Number(o.discount.amount) || 0);
+      const p = teamPerson(people, o.discount.byId ? 'u:' + o.discount.byId : 'n:' + (o.discount.by || '—'), o.discount.by || '—', o.discount.role);
+      if(p) p.discAmt += amt;
+      totDisc += amt;
+    }
+    (o.discountLog || []).forEach(e => {
+      if(e.act === 'clear') return;
+      const p = teamPerson(people, e.byId ? 'u:' + e.byId : 'n:' + (e.by || '—'), e.by || '—', e.role);
+      if(p) p.discN++;
+    });
+    (o.removed || []).forEach(r => {
+      const amt = Math.max(0, Number(r.amount) || 0);
+      const p = teamPerson(people, r.byId ? 'u:' + r.byId : 'n:' + (r.by || '—'), r.by || '—', r.role);
+      if(p){ p.remN++; p.remAmt += amt; }
+      totRem += amt; totRemN++;
+    });
+    if(o.status === 'canceled'){
+      const p = teamPerson(people, o.canceledById ? 'u:' + o.canceledById : 'n:' + (o.canceledBy || '—'), o.canceledBy || '—', o.canceledByRole);
+      if(p){ p.cancN++; p.cancAmt += val; }
+      totCanc += val; totCancN++;
+    }
+  });
+  const rows = Object.values(people).map(p => {
+    p.work = teamWork(p.key, p.name, day, orders);
+    p.loss = p.discAmt + p.remAmt + p.cancAmt;
+    const handled = p.sales + p.open + p.loss;
+    p.lossPct = handled > 0 ? p.loss / handled * 100 : 0;
+    return p;
+  }).sort((a,b) => (b.sales + b.open) - (a.sales + a.open) || b.orders - a.orders);
+  const shifts = (db.shifts || []).filter(s => dayKey(s.startedAt) === day).sort((a,b) => a.startedAt - b.startedAt);
+  return {day, orders, people, rows, shifts, totPaid, totDisc, totCanc, totCancN, totRem, totRemN, qrN, qrAmt};
+}
 
 /* ---------- CASH RECONCILIATION ---------- */
 function dayPaid(day){
@@ -3976,9 +4209,211 @@ function recordCash(day){
   const system = cashSystemTotal(day);
   const diff = Math.round((counted - system) * 100) / 100;
   const list = (Array.isArray(db.settings.cashChecks) ? db.settings.cashChecks : []).filter(c => c.day !== day);
-  db.settings.cashChecks = list.concat([{id: uid('c'), day, system, counted, diff, by: session ? session.name : '—', at: Date.now()}]);
-  save(); renderReports();
+  db.settings.cashChecks = list.concat([{id: uid('c'), day, system, counted, diff, by: actorName(), at: Date.now()}]);
+  save(); refresh();
   toast(diff === 0 ? 'مطابق ✓' : 'فيه فرق ' + money(Math.abs(diff)));
+}
+
+/* ---------- شاشة الفريق ---------- */
+function renderTeam(){
+  const day = state.teamDay || dayKey(Date.now());
+  const dEl = $('#teamDate'); if(dEl && dEl.value !== day) dEl.value = day;
+  const T = teamData(day);
+  const myShift = session ? openShiftOf(session.id) : null;
+  const cash = cashSystemTotal(day), card = cardSystemTotal(day), lastCheck = cashCheckFor(day);
+  const dayLabel = new Date(day + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn',
+    {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
+  const maxSales = Math.max(1, ...T.rows.map(r => r.sales));
+  const roleTxt = r => ROLE_NAME[r.role] || (r.role || 'عامل');
+
+  const shiftCard = `<div class="card pad" style="margin-bottom:14px">
+    <div class="shiftnow">
+      <div style="flex:1;min-width:0">
+        <b style="font-size:14.5px">${myShift ? 'شيفتك مفتوحة' : 'مفيش شيفت مفتوح'}</b>
+        <div class="hint" style="margin-top:4px">${myShift
+          ? 'بدأت ' + hhmm(myShift.startedAt) + ' · ' + durTxt(Date.now() - myShift.startedAt) + ' لحد دلوقتي'
+          : 'اضغط «بدء الشيفت» عشان وقت شغلك يتسجل من كام لكام.'}</div>
+      </div>
+      ${myShift
+        ? `<button class="btn danger sm" onclick="endShift()">إنهاء الشيفت</button>`
+        : `<button class="btn gold sm" onclick="startShift()">بدء الشيفت</button>`}
+    </div>
+  </div>`;
+
+  const stats = `<div class="stat-row">
+    <div class="stat"><small>مبيعات مسجلة</small><b>${money(T.totPaid)}</b></div>
+    <div class="stat"><small>خصومات</small><b style="color:#ffd8a8">${money(T.totDisc)}</b></div>
+    <div class="stat"><small>إلغاءات</small><b style="color:#ffb4ae">${money(T.totCanc)}</b></div>
+    <div class="stat"><small>أصناف اتشالت</small><b style="color:#ffb4ae">${money(T.totRem)}</b></div>
+  </div>`;
+
+  const staffRows = T.rows.length ? T.rows.map(r => {
+    const w = r.work;
+    const workTxt = w ? ('من ' + hhmm(w.from) + ' لـ ' + (w.open ? 'دلوقتي' : hhmm(w.to)) + ' · ' + durTxt(w.ms) + (w.src === 'orders' ? ' (من الأوردرات)' : '')) : 'مفيش وقت مسجل';
+    const risk = r.loss > 0 ? `<span style="color:${r.lossPct >= 5 ? '#ffb4ae' : 'var(--warn)'}">${money(r.loss)} · ${Math.round(r.lossPct)}%</span>` : `<span style="color:var(--ok)">مفيش</span>`;
+    return `<div class="teamrow">
+      <div class="who2">
+        <b>${esc(r.name)} <span class="tag">${esc(roleTxt(r))}</span></b>
+        <small>${workTxt}</small>
+        <div class="mini">
+          <span>أوردرات <b>${r.orders}</b></span>
+          <span>مبيعات <b>${money(r.sales)}</b></span>
+          <span>خصومات <b>${money(r.discAmt)}</b>${r.discN ? ' (' + r.discN + ')' : ''}</span>
+          <span>أصناف مشالة <b>${r.remN} · ${money(r.remAmt)}</b></span>
+          <span>إلغاءات <b>${r.cancN} · ${money(r.cancAmt)}</b></span>
+          <span>ضياع <b>${risk}</b></span>
+        </div>
+        <div class="bar"><i style="width:${Math.max(4, Math.round(r.sales / maxSales * 100))}%"></i></div>
+      </div>
+      <div class="fig"><b>${money(r.sales)}</b><small>مبيعات</small></div>
+    </div>`;
+  }).join('') : `<div class="empty">مفيش حركة على العمال في اليوم ده.</div>`;
+
+  const events = [];
+  T.orders.forEach(o => {
+    (o.discountLog || []).forEach(e => events.push({at:e.at, ic:'−', t:(e.act === 'clear' ? 'اتشال خصم' : 'خصم') + ' على #' + o.code,
+      who:e.by, note:(e.reason ? e.reason + ' · ' : '') + whereLabel(o), amt: e.act === 'clear' ? 0 : (Number(e.amount) || 0)}));
+    (o.removed || []).forEach(r => events.push({at:r.at, ic:'✕', t:'شيل ' + r.name + ' ×' + r.qty + ' من #' + o.code,
+      who:r.by, note:(r.reason || '') + ' · ' + whereLabel(o), amt:Number(r.amount) || 0}));
+    if(o.status === 'canceled') events.push({at:o.canceledAt || o.createdAt, ic:'!',
+      t:'إلغاء #' + o.code + (o.kitchenStarted ? ' — المطبخ كان بدأ' : ' — قبل المطبخ'),
+      who:o.canceledBy, note:(o.cancelReason || '') + ' · ' + whereLabel(o), amt:orderMoney(o)});
+  });
+  events.sort((a,b) => (b.at || 0) - (a.at || 0));
+  const feed = events.slice(0, 20).map(e => `<div class="evrow">
+      <div class="evic">${e.ic}</div>
+      <div class="evt"><b>${esc(e.t)}</b><small>${esc(e.who || '—')} · ${hhmm(e.at)} · ${esc(e.note || '')}</small></div>
+      ${e.amt ? `<span class="amt">${money(e.amt)}</span>` : ''}
+    </div>`).join('');
+
+  const shiftRows = T.shifts.length ? T.shifts.map(s => {
+    const end = s.endedAt || Date.now();
+    const inWin = o => { const t = o.paidAt || o.createdAt || 0; return t >= s.startedAt && t <= end; };
+    const os = db.orders.filter(inWin);
+    const paid = os.filter(o => o.status === 'paid');
+    const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
+    const cashIn = paid.filter(o => (o.payMethod || 'cash') === 'cash').reduce((a,o) => a + orderMoney(o), 0);
+    const disc = os.reduce((a,o) => a + Math.max(0, Number(o.discount && o.discount.amount) || 0), 0);
+    const canc = os.filter(o => o.status === 'canceled');
+    const cancAmt = canc.reduce((a,o) => a + orderMoney(o), 0);
+    return `<div class="teamrow">
+      <div class="who2">
+        <b>${esc(s.staffName)} ${s.endedAt ? '' : '<span class="tag" style="color:var(--ok);border-color:rgba(62,201,138,.5)">مفتوح</span>'}</b>
+        <small>${hhmm(s.startedAt)} — ${s.endedAt ? hhmm(s.endedAt) : 'دلوقتي'} · ${durTxt(end - s.startedAt)} · ${paid.length} فاتورة${s.closedBy ? ' · قفله ' + esc(s.closedBy) : ''}</small>
+        <div class="mini">
+          <span>مبيعات <b>${money(sales)}</b></span>
+          <span>كاش في الدرج <b>${money(cashIn)}</b></span>
+          <span>خصومات <b>${money(disc)}</b></span>
+          <span>إلغاءات <b>${canc.length} · ${money(cancAmt)}</b></span>
+        </div>
+      </div>
+      ${(!s.endedAt && isOwner()) ? `<button class="btn ghost sm" onclick="closeShiftById('${s.id}')">اقفل</button>` : ''}
+    </div>`;
+  }).join('') : `<div class="empty">مفيش شيفتات مسجلة في اليوم ده — كل عامل يضغط «بدء الشيفت» أول ما يبدأ.</div>`;
+
+  $('#teamWrap').innerHTML = `
+    ${shiftCard}
+    ${stats}
+    <p class="hint" style="margin:-6px 0 14px">${esc(dayLabel)} · ${T.orders.length} أوردر${T.qrN ? ' · منها ' + T.qrN + ' طلب QR من العملاء (' + money(T.qrAmt) + ')' : ''}</p>
+    <div class="rep">
+      <div class="card" style="grid-column:1/-1">
+        <h3>كل عامل وأرقامه <span>${T.rows.length ? T.rows.length + ' عامل' : ''}</span></h3>
+        <div class="rbody">
+          <div class="hint" style="margin-bottom:8px">كل أوردر وخصم وصنف مشال بيتسجل باسم الحساب اللي عمله ووقته — عشان كده كل عامل يدخل بحسابه.</div>
+          ${staffRows}
+        </div>
+      </div>
+      <div class="card">
+        <h3>تقرير الشيفت <span>${esc(dayLabel.split('،')[0])}</span></h3>
+        <div class="rbody">
+          <div class="rrow"><span>المبيعات المسجلة (مدفوع)</span><b>${money(T.totPaid)}</b></div>
+          <div class="rrow"><span>منها كاش</span><b>${money(cash)}</b></div>
+          <div class="rrow"><span>منها فيزا / كارت</span><b>${money(card)}</b></div>
+          <div class="rrow"><span>الخصومات<small>${T.rows.reduce((a,r) => a + r.discN, 0)} مرة خصم</small></span><b>${money(T.totDisc)}</b></div>
+          <div class="rrow"><span>الإلغاءات<small>${T.totCancN} فاتورة ملغية</small></span><b>${money(T.totCanc)}</b></div>
+          <div class="rrow"><span>أصناف اتشالت قبل الدفع<small>${T.totRemN} صنف</small></span><b>${money(T.totRem)}</b></div>
+          <div class="rrow"><span><b style="color:var(--gold2)">المفروض يكون في الدرج</b><small>كل الكاش اللي اتحصّل النهارده بعد الخصومات</small></span><b>${money(cash)}</b></div>
+          <div class="sep"></div>
+          <div class="field" style="margin:0 0 6px"><label>الكاش اللي العامل عدّه</label>
+            <input id="cashCounted" type="number" min="0" step="1" placeholder="0" value="${lastCheck ? lastCheck.counted : ''}"></div>
+          <div class="gerr" id="cashErr"></div>
+          <button class="btn gold" style="width:100%" onclick="recordCash('${day}')">تسجيل المطابقة</button>
+          ${lastCheck ? `<div class="rrow" style="margin-top:8px"><span>آخر مطابقة<small>${esc(lastCheck.by)} · ${hhmm(lastCheck.at)}</small></span>
+            <b style="color:${Math.abs(lastCheck.diff) < 0.01 ? 'var(--ok)' : '#ffb4ae'}">${Math.abs(lastCheck.diff) < 0.01 ? 'مطابق ✓' : 'فرق ' + money(Math.abs(lastCheck.diff))}</b></div>`
+            : `<div class="hint" style="margin-top:8px">لسه مفيش مطابقة النهارده.</div>`}
+        </div>
+      </div>
+      <div class="card">
+        <h3>الشيفتات <span>${T.shifts.length}</span></h3>
+        <div class="rbody">${shiftRows}</div>
+      </div>
+      <div class="card loss" style="grid-column:1/-1">
+        <h3>كشف الضياع <span>${events.length ? events.length + ' حركة' : ''}</span></h3>
+        <div class="rbody">${feed || `<div class="empty">مفيش خصومات ولا إلغاءات ولا أصناف مشالة في اليوم ده.</div>`}</div>
+      </div>
+    </div>`;
+}
+
+/* ---------- طباعة تقرير الشيفت ---------- */
+function printShift(){
+  const day = state.teamDay || dayKey(Date.now());
+  const T = teamData(day);
+  const cash = cashSystemTotal(day), card = cardSystemTotal(day), lastCheck = cashCheckFor(day);
+  const dayLabel = new Date(day + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn',
+    {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
+  const rows = T.rows.map(r => `<tr>
+      <td>${esc(r.name)}</td><td>${r.orders}</td><td>${money(r.sales)}</td>
+      <td>${money(r.discAmt)}</td><td>${r.remN} · ${money(r.remAmt)}</td>
+      <td>${r.cancN} · ${money(r.cancAmt)}</td>
+      <td>${r.work ? hhmm(r.work.from) + ' — ' + (r.work.open ? 'دلوقتي' : hhmm(r.work.to)) : '—'}</td>
+    </tr>`).join('');
+  const shRows = T.shifts.map(s => {
+    const end = s.endedAt || Date.now();
+    const inWin = o => { const t = o.paidAt || o.createdAt || 0; return t >= s.startedAt && t <= end; };
+    const paid = db.orders.filter(o => inWin(o) && o.status === 'paid');
+    const sales = paid.reduce((a,o) => a + orderMoney(o), 0);
+    const cashIn = paid.filter(o => (o.payMethod || 'cash') === 'cash').reduce((a,o) => a + orderMoney(o), 0);
+    return `<tr><td>${esc(s.staffName)}</td><td>${hhmm(s.startedAt)} — ${s.endedAt ? hhmm(s.endedAt) : 'مفتوح'}</td>
+      <td>${durTxt(end - s.startedAt)}</td><td>${paid.length}</td><td>${money(sales)}</td><td>${money(cashIn)}</td></tr>`;
+  }).join('');
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+  <title>تقرير الشيفت — ${esc(db.settings.name)}</title>
+  <style>
+    body{font-family:'Tajawal',Arial,sans-serif;color:#111;padding:18px;font-size:13px}
+    h1{font-size:20px;margin:0 0 4px}
+    h2{font-size:14px;margin:22px 0 6px;border-bottom:2px solid #d9b25f;padding-bottom:4px}
+    .sub{color:#666;font-size:12px;margin-bottom:14px}
+    table{width:100%;border-collapse:collapse;font-size:12px}
+    th,td{border:1px solid #ddd;padding:6px 8px;text-align:right}
+    th{background:#f6f1e4;font-size:11.5px}
+    .kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #ddd;font-size:13px}
+    .kv b{font-weight:800}
+    .sign{margin-top:34px;display:flex;justify-content:space-between;font-size:12px;color:#444}
+    .sign div{width:45%;border-top:1px solid #999;padding-top:6px;text-align:center}
+    @media print{body{padding:0}}
+  </style></head><body>
+    <h1>تقرير الشيفت — ${esc(db.settings.name)}</h1>
+    <div class="sub">${esc(dayLabel)} · اتحسب من نظام مطاعم الفرسان</div>
+    <div class="kv"><span>المبيعات المسجلة (مدفوع)</span><b>${money(T.totPaid)}</b></div>
+    <div class="kv"><span>منها كاش</span><b>${money(cash)}</b></div>
+    <div class="kv"><span>منها فيزا / كارت</span><b>${money(card)}</b></div>
+    <div class="kv"><span>الخصومات</span><b>${money(T.totDisc)}</b></div>
+    <div class="kv"><span>الإلغاءات (${T.totCancN} فاتورة)</span><b>${money(T.totCanc)}</b></div>
+    <div class="kv"><span>أصناف اتشالت قبل الدفع (${T.totRemN} صنف)</span><b>${money(T.totRem)}</b></div>
+    <div class="kv"><span><b>المفروض يكون في الدرج</b></span><b>${money(cash)}</b></div>
+    ${lastCheck ? `<div class="kv"><span>الكاش اللي اتعده (${esc(lastCheck.by)})</span><b>${money(lastCheck.counted)}${Math.abs(lastCheck.diff) < 0.01 ? ' — مطابق' : ' — فرق ' + money(lastCheck.diff)}</b></div>` : ''}
+    <h2>كل عامل وأرقامه</h2>
+    <table><thead><tr><th>العامل</th><th>أوردرات</th><th>مبيعات</th><th>خصومات</th><th>أصناف مشالة</th><th>إلغاءات</th><th>وقت الشغل</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="7">مفيش حركة</td></tr>'}</tbody></table>
+    <h2>الشيفتات</h2>
+    <table><thead><tr><th>العامل</th><th>من — لـ</th><th>المدة</th><th>فواتير</th><th>مبيعات</th><th>كاش</th></tr></thead>
+    <tbody>${shRows || '<tr><td colspan="6">مفيش شيفتات مسجلة</td></tr>'}</tbody></table>
+    <div class="sign"><div>توقيع الكاشير</div><div>توقيع صاحب المطعم</div></div>
+  </body></html>`;
+  const w = window.open('', '_blank');
+  if(!w){ toast('المتصفح منع النافذة — اسمح بالنوافذ المنبثقة'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+  setTimeout(()=>{ try{ w.focus(); w.print(); }catch(e){} }, 450);
 }
 
 /* ---------- REPORTS ---------- */
@@ -4054,13 +4489,16 @@ function renderReports(){
 
   /* الأوردرات حسب العامل */
   const smap = {};
+  const S = k => { smap[k] = smap[k] || {name:k, paid:0, open:0, count:0, disc:0, rem:0, canc:0}; return smap[k]; };
   live.forEach(o => {
     const k = o.staffName || 'من غير تسجيل';
-    smap[k] = smap[k] || {name:k, paid:0, open:0, count:0};
-    smap[k].count++;
-    if(o.status === 'paid') smap[k].paid += orderMoney(o);
-    else smap[k].open += orderMoney(o);
+    S(k).count++;
+    if(o.status === 'paid') S(k).paid += orderMoney(o);
+    else S(k).open += orderMoney(o);
+    if(o.discount) S(o.discount.by || k).disc += Math.max(0, Number(o.discount.amount) || 0);
+    (o.removed || []).forEach(r => { S(r.by || k).rem += Math.max(0, Number(r.amount) || 0); });
   });
+  canceled.forEach(o => { S(o.canceledBy || 'من غير تسجيل').canc += orderMoney(o); });
 
   const dayLabel = new Date(day + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn',
     {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
@@ -4100,9 +4538,9 @@ function renderReports(){
       <div class="card">
         <h3>الأوردرات حسب العامل <span>${Object.keys(smap).length ? Object.keys(smap).length + ' عامل' : ''}</span></h3>
         <div class="rbody">
-          ${Object.values(smap).length ? Object.values(smap).sort((a,b)=> b.total - a.total).map(x=>`
+          ${Object.values(smap).length ? Object.values(smap).sort((a,b)=> (b.paid+b.open) - (a.paid+a.open)).map(x=>`
             <div class="rrow">
-              <span>${esc(x.name)}<small>${x.count} أوردر${x.open ? ' · مفتوح ' + money(x.open) : ''}</small></span>
+              <span>${esc(x.name)}<small>${x.count} أوردر${x.open ? ' · مفتوح ' + money(x.open) : ''}${x.disc ? ' · خصم ' + money(x.disc) : ''}${x.rem ? ' · مشال ' + money(x.rem) : ''}${x.canc ? ' · ملغي ' + money(x.canc) : ''}</small></span>
               <b>${money(x.paid)}</b>
             </div>`).join('') : `<div class="empty">مفيش أوردرات في اليوم ده</div>`}
         </div>
@@ -4162,7 +4600,7 @@ function renderReports(){
           ${canceled.length ? canceled.map(o=>{
             const t = db.tables.find(x=>x.id===o.tableId);
             return `<div class="rrow bad">
-              <span>#${esc(o.code)} · ${t?'ترابيزة '+esc(t.name):'تيك أواي'}<small>${esc(o.cancelReason || 'من غير سبب مسجل')}${o.canceledBy ? ' · ' + esc(o.canceledBy) : ''}</small></span>
+              <span>#${esc(o.code)} · ${t?'ترابيزة '+esc(t.name):'تيك أواي'}<small>${esc(o.cancelReason || 'من غير سبب مسجل')}${o.canceledBy ? ' · ' + esc(o.canceledBy) : ''}${o.kitchenStarted ? ' · المطبخ كان بدأ' : ''}</small></span>
               <b>${money(orderMoney(o))}</b>
             </div>`;
           }).join('') : `<div class="empty">مفيش فواتير ملغية — كل حاجة اتسجلت</div>`}
@@ -4498,6 +4936,7 @@ function refresh(){
   else if(state.view==='kitchen') renderKitchen();
   else if(state.view==='invoice') renderInvoiceView();
   else if(state.view==='reports') renderReports();
+  else if(state.view==='team') renderTeam();
   const g = $('#gate'), gb = $('#gateBox');
   if(g && gb && !session && g.classList.contains('on')){
     const mode = joinToken ? 'join' : authMode;
@@ -4542,10 +4981,11 @@ function cloudPush(){
   }
   const cur = {};
   db.orders.forEach(o => { cur[o.id] = stable(o); });
+  (db.shifts || []).forEach(s => { cur[s.id] = stable(s); });
   for(const id in cur){
     if(cloud.lastOrders[id] !== cur[id]){
       cloud.lastOrders[id] = cur[id];
-      const raw = db.orders.find(o => o.id === id);
+      const raw = db.orders.find(o => o.id === id) || (db.shifts || []).find(s => s.id === id);
       M.setDoc(M.doc(F,'restaurants',code,'orders',id), raw).catch(e=>console.warn('push order', e));
     }
   }
@@ -4591,8 +5031,12 @@ async function connectCloud(){
     const colRef = fsMod.collection(F, 'restaurants', code, 'orders');
     fsMod.onSnapshot(colRef, snap => {
       const localOrders = db.orders;
-      const list = [], map = {};
-      snap.forEach(d => { const o = Object.assign({id:d.id}, d.data()); list.push(o); map[d.id] = stable(o); });
+      const list = [], shifts = [], map = {};
+      snap.forEach(d => {
+        const o = Object.assign({id:d.id}, d.data());
+        map[d.id] = stable(o);
+        if(o.kind === 'shift'){ shifts.push(o); } else { list.push(o); }
+      });
       if(cloud.seedOrders){
         cloud.seedOrders = false;
         if(!list.length && localOrders.length){
@@ -4607,6 +5051,7 @@ async function connectCloud(){
       }
       list.sort((a,b) => (a.createdAt||0) - (b.createdAt||0));
       db.orders = list;
+      db.shifts = shifts;
       cloud.lastOrders = map;
       /* طلبات المنيو بالـ QR بتيجي من غير رقم فاتورة — بناخدلها رقم من عدّاد المطعم */
       const fresh = db.orders.filter(o => o.source === 'qr' && !o.code);
@@ -4734,7 +5179,7 @@ function resetDemo(){
     ? 'ده هيمسح بيانات المطعم على كل الأجهزة ويرجّع البيانات الأصلية. تمام؟'
     : 'هيتم مسح كل التعديلات وترجيع البيانات الأصلية. تمام؟';
   if(!confirm(msg)) return;
-  db = seedData(); state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:''};
+  db = seedData(); state = {view:'tables', menuCat:'all', posCat:'all', cart:{tableId:null, items:[], note:''}, invOrder:null, waPhone:'', repDay:null, teamDay:null};
   save(); go('tables'); toast('تمت استعادة البيانات الأصلية');
 }
 setInterval(()=>{ if(state.view==='kitchen') renderKitchen(); }, 30000);
