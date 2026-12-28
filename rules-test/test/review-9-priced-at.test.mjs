@@ -62,7 +62,7 @@ describe('١) pricedAt مقفول', () => {
 
   it('أول تسعير لطلب QR بيعدي (نفس عدد السطور)', async () => {
     await h.seed(`restaurants/${RID}/orders/o-fresh`, {
-      id: 'o-fresh', code: '', status: 'new', type: 'dine', rid: RID, createdAt: Date.now(),
+      id: 'o-fresh', source: 'qr', code: '', status: 'new', type: 'dine', rid: RID, createdAt: Date.now(),
       items: [{ id: 'm1', qty: 2 }]
     });
     await assertSucceeds(updateDoc(doc(h.as('cash-1'), `restaurants/${RID}/orders/o-fresh`), {

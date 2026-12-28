@@ -8,7 +8,7 @@ beforeEach(async () => { await h.reset(); });
 after(async () => { await h.env.cleanup(); });
 
 const fresh = {
-  id: 'o-qr', code: '', status: 'new', type: 'dine', rid: RID, createdAt: Date.now(),
+  id: 'o-qr', source: 'qr', code: '', status: 'new', type: 'dine', rid: RID, createdAt: Date.now(),
   items: [{ id: 'm1', qty: 2 }, { id: 'm2', qty: 1 }]
 };
 
