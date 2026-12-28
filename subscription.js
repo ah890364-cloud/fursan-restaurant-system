@@ -12,7 +12,8 @@
   'use strict';
 
   var DAY = 86400000;
-  var LOCK_HOUR = 10;   /* ساعة القفل في اليوم اللي بعد الانتهاء */
+  var WARN_DAYS = 3;      /* التنبيه الأصفر قبل الانتهاء بـ ٣ أيام */
+  var LAST_HOUR = 22;     /* التنبيه الأحمر ١٠ بالليل */
 
   var DEFAULTS = {
     ownerEmail: 'ah890364@gmail.com',
@@ -68,29 +69,41 @@
     d.setHours(0, 0, 0, 0);
     return d.getTime();
   }
-  /* أول اليوم اللي بعد يوم الانتهاء */
-  function graceFrom(sub) {
+  /* آخر يوم في الاشتراك (بداية اليوم) */
+  function lastDay(sub) {
     var end = n(sub && sub.end);
-    if (!end) return 0;
-    return startOfDay(startOfDay(end) + 2 * DAY);
+    return end ? startOfDay(end) : 0;
   }
-  /* القفل الفعلي: ١٠ الصبح من اليوم اللي بعد الانتهاء */
-  function lockFrom(sub) {
-    var g = graceFrom(sub);
-    return g ? g + LOCK_HOUR * 3600000 : 0;
+  /* القفل: ١٢ بالليل أول ما يبدأ اليوم اللي بعد آخر يوم */
+  function lockAt(sub) {
+    var d = lastDay(sub);
+    return d ? d + DAY : 0;
+  }
+  /* بداية التنبيه الأصفر: ٣ أيام قبل آخر يوم */
+  function warnFrom(sub) {
+    var d = lastDay(sub);
+    return d ? d - WARN_DAYS * DAY : 0;
+  }
+  function todayFrom(sub) { return lastDay(sub); }
+  /* التنبيه الأحمر: ١٠ بالليل من آخر يوم */
+  function lastFrom(sub) {
+    var d = lastDay(sub);
+    return d ? d + LAST_HOUR * 3600000 : 0;
   }
   function planById(id) {
     for (var i = 0; i < CFG.plans.length; i++) if (CFG.plans[i].id === id) return CFG.plans[i];
     return CFG.plans[0];
   }
-  /* active | grace | expired | stopped | none */
+  /* active | warn | today | last | locked | stopped | none */
   function statusOf(sub) {
     if (!sub || !n(sub.end)) return 'none';
     if (String(sub.status || 'active') === 'stopped') return 'stopped';
     var now = Date.now();
-    if (now < graceFrom(sub)) return 'active';
-    if (now < lockFrom(sub)) return 'grace';
-    return 'expired';
+    if (now >= lockAt(sub)) return 'locked';
+    if (now >= lastFrom(sub)) return 'last';
+    if (now >= todayFrom(sub)) return 'today';
+    if (now >= warnFrom(sub)) return 'warn';
+    return 'active';
   }
   function daysLeft(sub) {
     var end = n(sub && sub.end);
@@ -139,7 +152,7 @@
     state.rid = o.rid || '';
     state.uid = o.uid || '';
     return new Promise(function (resolve) {
-      var out = { ok: true, status: 'none', sub: null, name: o.fallbackName || '', banner: false, lockAt: 0 };
+      var out = { ok: true, status: 'none', sub: null, name: o.fallbackName || '', bar: null, lockAt: 0 };
       if (!o.fs || !o.db || !o.rid) { resolve(out); return; }
       Promise.resolve()
         .then(function () { return o.fs.getDoc(o.fs.doc(o.db, 'restaurants', o.rid)); })
@@ -153,9 +166,9 @@
         .catch(function (e) { console.warn('sub check', e); })
         .then(function () {
           out.status = statusOf(out.sub);
-          out.ok = (out.status === 'active' || out.status === 'none' || out.status === 'grace');
-          out.banner = (out.status === 'grace');
-          out.lockAt = lockFrom(out.sub);
+          out.ok = (out.status === 'active' || out.status === 'none' || out.status === 'warn' || out.status === 'today' || out.status === 'last');
+          out.bar = (out.status === 'warn' || out.status === 'today' || out.status === 'last') ? out.status : null;
+          out.lockAt = lockAt(out.sub);
           state.sub = out.sub;
           state.status = out.status;
           state.name = out.name || state.name;
@@ -204,24 +217,30 @@
   }
 
   /* ---------- شريط التجديد ---------- */
-  function banner(o) {
+  function barText(level, sub) {
+    if (level === 'warn') return 'اشتراكك هيخلص يوم ' + fmtDate(sub && sub.end);
+    if (level === 'today') return 'اشتراكك بيخلص النهاردة';
+    if (level === 'last') return 'باقي ساعتين ويقفل';
+    return 'اشتراكك خلص — جدد';
+  }
+  function banner(level, o) {
     o = o || {};
     injectCss();
+    level = level || 'warn';
     var el = document.getElementById('fslBar');
     if (!el) {
       el = document.createElement('div');
       el.id = 'fslBar';
       document.body.appendChild(el);
     }
-    el.className = 'fsl-bar';
-    el.innerHTML = '<span class="tx">اشتراكك خلص — جدد</span>' +
-      '<button id="fslBarBtn">جدد</button>';
+    el.className = 'fsl-bar ' + level;
+    el.innerHTML = '<span class="tx">' + esc(barText(level, state.sub)) + '</span><button id="fslBarBtn">جدد</button>';
     document.body.style.paddingTop = '46px';
     var b = document.getElementById('fslBarBtn');
     if (b) b.addEventListener('click', function () {
       lock({
-        name: state.name, code: state.rid, sub: state.sub, status: 'expired',
-        closable: true, onRetry: state.onRetry, onLogout: state.onLogout
+        name: state.name, code: state.rid, sub: state.sub, status: 'locked',
+        closable: true, mode: 'owner', onRetry: state.onRetry, onLogout: state.onLogout
       });
     });
   }
@@ -287,11 +306,14 @@
     'font-size:12.5px;font-weight:800;padding:9px 16px;border-radius:99px;z-index:100001;opacity:0;transition:.2s}',
     '.fsl-toast.on{opacity:1}',
     '.fsl-bar{position:fixed;top:0;left:0;right:0;z-index:99999;height:46px;display:flex;align-items:center;',
-    'justify-content:center;gap:12px;direction:rtl;background:linear-gradient(180deg,#c0392b,#8e1f16);color:#fff;',
+    'justify-content:center;gap:12px;direction:rtl;color:#fff;',
     'font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;font-size:13.5px;font-weight:900;',
     'box-shadow:0 4px 16px rgba(0,0,0,.35)}',
     '.fsl-bar .tx{letter-spacing:.2px}',
-    '.fsl-bar button{font:inherit;font-size:12.5px;font-weight:900;background:#fff;color:#8e1f16;border:0;',
+    '.fsl-bar.warn{background:linear-gradient(180deg,#e0a91f,#b8840f)}',
+    '.fsl-bar.today{background:linear-gradient(180deg,#e07b1f,#b3560f)}',
+    '.fsl-bar.last{background:linear-gradient(180deg,#c0392b,#8e1f16)}',
+    '.fsl-bar button{font:inherit;font-size:12.5px;font-weight:900;background:#fff;color:#5a3a06;border:0;',
     'border-radius:99px;padding:7px 14px;cursor:pointer}'
   ].join('');
 
@@ -316,9 +338,25 @@
       '. عايز أجدّد اشتراك ' + plan.label + ' بمبلغ ' + money(plan.price) + '. ده إثبات التحويل.';
   }
 
+  function renderWorker(w) {
+    w.innerHTML =
+      '<div class="fsl-card">' +
+      '<img class="fsl-crest" src="crest-header.webp" alt="">' +
+      '<div class="fsl-kicker">الفـرسـان</div>' +
+      '<h2 class="fsl-title">الحساب متوقف</h2>' +
+      '<p class="fsl-lead">اشتراك «' + esc(state.name || 'النشاط') + '» خلص. كلّم صاحب ' + esc(state.kindLabel || 'المطعم') +
+      ' عشان يجدده وترجع تكمل شغل.</p>' +
+      (state.code ? '<div class="fsl-code">كود الحساب: <b dir="ltr">' + esc(state.code) + '</b></div>' : '') +
+      '<button class="fsl-btn out" id="fslOut">تسجيل الخروج</button>' +
+      '</div>';
+    var out = document.getElementById('fslOut');
+    if (out) out.addEventListener('click', function () { if (state.onLogout) state.onLogout(); });
+  }
+
   function render() {
     var w = document.getElementById('fslWrap');
     if (!w) return;
+    if (state.mode === 'worker') { renderWorker(w); return; }
     var stopped = state.status === 'stopped';
     var title = stopped ? 'الاشتراك موقوف' : 'اشتراكك خلص';
     var lead = stopped
@@ -425,6 +463,8 @@
     state.name = o.name || '';
     state.code = o.code || '';
     state.closable = !!o.closable;
+    state.mode = o.mode || 'owner';
+    state.kindLabel = o.kindLabel || 'المطعم';
     state.onRetry = o.onRetry || null;
     state.onLogout = o.onLogout || null;
     if (!state.planId) state.planId = CFG.plans[0].id;
@@ -449,8 +489,10 @@
     plans: CFG.plans,
     statusOf: statusOf,
     daysLeft: daysLeft,
-    graceFrom: graceFrom,
-    lockFrom: lockFrom,
+    lastDay: lastDay,
+    lockAt: lockAt,
+    warnFrom: warnFrom,
+    lastFrom: lastFrom,
     trialSub: trialSub,
     addMonths: addMonths,
     fmtDate: fmtDate,

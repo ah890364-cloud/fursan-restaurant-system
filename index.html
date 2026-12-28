@@ -3750,14 +3750,16 @@ async function onUser(user){
   connectCloud();
 }
 
-/* الاشتراك: شريط تنبيه في يوم السماح، وقفل كامل بعد كده */
+/* الاشتراك: شريط تنبيه لصاحب الحساب، وقفل لما يخلص */
 var __subWatch = false;
 async function subGate(){
   if(!window.FURSAN_SUB) return true;
   const r = await FURSAN_SUB.check({fs: FS, db: DB, rid: member.rid, uid: (currentUser && currentUser.uid) || '', fallbackName: member.name});
+  const isMgr = !!(session && (session.role === 'owner' || session.role === 'manager'));
   if(r.ok){
     FURSAN_SUB.hide();
-    if(r.banner) FURSAN_SUB.banner({sub: r.sub}); else FURSAN_SUB.hideBanner();
+    if(r.bar && isMgr) FURSAN_SUB.banner(r.bar, {sub: r.sub, name: r.name});
+    else FURSAN_SUB.hideBanner();
     if(!__subWatch){
       __subWatch = true;
       document.addEventListener('visibilitychange', function(){
@@ -3772,6 +3774,8 @@ async function subGate(){
     code: member.rid,
     sub: r.sub,
     status: r.status,
+    mode: isMgr ? 'owner' : 'worker',
+    kindLabel: 'المطعم',
     onRetry: () => onUser(auth.currentUser),
     onLogout: () => logout()
   });
