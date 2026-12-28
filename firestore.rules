@@ -122,8 +122,38 @@ service cloud.firestore {
     function kindLocked() {
       return request.resource.data.get('kind', '') == resource.data.get('kind', '');
     }
+    // مفاتيح الفلوس وسجلات الإلغاء — الويتر مش بيمسكها خالص.
+    function moneyKeys() {
+      return ['paid', 'paidAt', 'paidBy', 'paidById', 'payments', 'payMethod',
+              'discount', 'discountLog', 'refund', 'refunds',
+              'total', 'subtotal', 'price', 'amount', 'deliveryFee'];
+    }
+    function cancelKeys() {
+      return ['canceledBy', 'canceledById', 'canceledByRole', 'cancelReason', 'canceledAt', 'voided'];
+    }
+    function touched(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
+    }
+    // رقم الفاتورة يتحدد مرة واحدة بس (لما طلب الـ QR ياخد رقمه)، وبعدها مقفول.
+    function codeLocked() {
+      return resource.data.get('code', '') == ''
+        || request.resource.data.get('code', '') == resource.data.get('code', '');
+    }
+    // السجل الملغي مقفول: مفيش تعديل فلوس ولا إلغاء ولا أسباب بعد الإلغاء.
+    function canceledFrozen() {
+      return resource.data.get('status', '') != 'canceled'
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt']);
+    }
+    function waiterSafe() {
+      return !touched(moneyKeys()) && !touched(cancelKeys());
+    }
     function staffUpdateOk() {
-      return kindLocked() && (myRole() != 'kitchen' || kitchenFieldsOnly());
+      let r = myRole();
+      return kindLocked()
+        && (r in ['owner', 'manager']
+            || (r == 'cashier' && codeLocked() && canceledFrozen())
+            || (r == 'waiter' && waiterSafe() && codeLocked() && canceledFrozen())
+            || (r == 'kitchen' && kitchenFieldsOnly()));
     }
     // عدّاد الاستخدام: بيزيد واحد بس مع كل سجل جديد، ومفيش لعب في السقف.
     function usageIncOnly() {
