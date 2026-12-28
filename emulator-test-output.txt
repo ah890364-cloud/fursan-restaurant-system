@@ -1,0 +1,104 @@
+✔  firestore: Firestore Emulator UI websocket is running on 9150.
+    ✔ القواعد بترفض items: [null] (255ms)
+    ✔ priceQrOrder بتتجاهل null والنصوص والمصفوفات ومابتقعش
+    ✔ السعر من المنيو مش من الطلب، والكمية ١..٩٩
+    ✔ الويتر بيسعّر طلب QR جديد (code + أسعار من المنيو + pricedAt) (68ms)
+    ✔ الويتر مايستغلهاش لتغيير الأسعار بعد التسعير (54ms)
+    ✔ الويتر مايستغلهاش لمسح سطر (عدد السطور لازم يفضل زي ما هو) (42ms)
+    ✔ الويتر مايسعّرش مرتين (61ms)
+    ✔ الويتر مايغيّرش سعر أوردر عادي حتى لو معاه pricedAt (38ms)
+    ✔ الكاشير مايغيّرش سعر أوردر عادي حتى لو معاه pricedAt (48ms)
+    ✔ أوردر عادي من غير pricedAt مايتسعّرش كأنه QR (38ms)
+    ✔ طلب QR متسعّر قبل كده مايتسعّرش تاني
+    ✔ طلب QR جديد لسه ما اتسعّرش: الويتر بيسعّره عادي
+    ✔ الكاشير مايحوّلش موعد لفاتورة ولا لمريض (56ms)
+    ✔ الويتر مايضيفش kind لطلب مطعم
+    ✔ المالك برضه مايحوّلش النوع (مفيش استثناء) (43ms)
+    ✔ تغيير باقي الحقول شغال عادي (51ms)
+    ✔ الويتر مايلمسش سعر ولا دفع ولا خصم ولا إلغاء (116ms)
+    ✔ الكاشير بيسجل دفع وخصم عادي (62ms)
+    ✔ بعد الإلغاء السجل مقفول حتى للكاشير (46ms)
+    ✔ الكاشير مايغيّرش رقم الفاتورة بعد ما يتحدد (52ms)
+    ✔ المالك والمدير ليهم كل الحقول
+    ✔ المدير مايمسحش صاحب المطعم
+    ✔ المدير ماينزّلش دور صاحب المطعم
+    ✔ المدير لسه بيدير باقي الفريق
+    ✔ صاحب المطعم نفسه يقدر يمسح عامل
+    ✔ المدير مايقدرش يرقّي حد لـ owner
+    ✔ esc بتنضف ' والباك-تيك والوسوم
+    ✔ مفيش ${o.code} / ${o.type} / ${i.qty} خام جوه HTML
+    ✔ المطبخ بيسلّم ويكتب servedBy
+    ✔ المطبخ لسه مايلمسش الفلوس
+    ✔ المطبخ بيبدأ التحضير ويجهّز (39ms)
+    ✔ مايقفلش الفاتورة مدفوعة
+    ✔ مايلغيش الأوردر
+    ✔ لسه بيعلّم «تم التسليم» عادي
+    ✔ مايغيّرش سعر صنف موجود
+    ✔ مايغيّرش كمية سطر موجود
+    ✔ مايمسحش سطر
+    ✔ بيضيف سطر جديد عادي
+    ✔ الكاشير لسه بيقدر يمسح سطر — بس بتسجيل (38ms)
+    ✔ الكاشير مايعدلش سطر قديم في removed
+    ✔ الكاشير مايمسحش سطر من removed
+    ✔ الكاشير بيضيف سطر جديد في removed
+    ✔ الكاشير مايعدلش discountLog قديم
+    ✔ الكاشير بيضيف في discountLog
+    ✔ الكاشير مايمسحش دفعة قديمة
+    ✔ الكاشير بيضيف دفعة جديدة
+    ✔ الكاشير مايمسحش استرداد قديم
+    ✔ الويتر مايلمسش سجلات الخصم أصلاً
+    ✔ تسعير طلب QR (نفس عدد السطور + pricedAt) بيعدي للكاشير
+    ✔ الكاشير مايغيّرش pricedAt بعد ما اتحدد
+    ✔ الكاشير مايمسحش سطر برفع pricedAt (41ms)
+    ✔ الكاشير مايمسحش سطر خالص من غير removed
+    ✔ الكاشير مايغيّرش سعر سطر بعد التسعير من غير أي تسجيل
+    ✔ حتى لو ضاف سطر في removed، تغيير السعر لازم يبان كإنه تسجيل
+    ✔ الويتر مايغيّرش pricedAt
+    ✔ أول تسعير لطلب QR بيعدي (نفس عدد السطور)
+    ✔ allows a clean order with no money fields
+    ✔ allows a takeaway order with tableId: null
+    ✔ rejects an order carrying a price
+    ✔ rejects an order carrying deliveryFee / code / staffId (106ms)
+    ✔ rejects an order that jumps straight to paid
+    ✔ rejects an order for another restaurant
+    ✔ rejects an anonymous delete/update of an existing order
+    ✔ allows a clean booking on the fixed slot id
+    ✔ rejects a booking carrying a price
+    ✔ rejects a booking written to a random doc id (double-booking hole)
+    ✔ rejects a second booking on the same slot
+    ✔ rejects booking fields outside the whitelist (56ms)
+    ✔ accepts subscription + code marked used in one batch (43ms)
+    ✔ rejects the subscription write alone (code never burned)
+    ✔ rejects burning the code without the subscription write
+    ✔ rejects re-using an already used code
+    ✔ rejects burning a code for a restaurant the user does not belong to
+    ✔ rejects a member whose role is higher than the invite
+    ✔ accepts the exact invited role in one batch
+    ✔ rejects burning the invite without creating the member
+    ✔ rejects joining with someone else's invite email
+    ✔ rejects a manager being created straight from an owner invite
+    ✔ kitchen may change status only
+    ✔ waiter cannot delete a restaurant order, owner can (43ms)
+    ✔ clinic: nurse cannot create or edit patient files
+    ✔ clinic: nurse can still book an appointment (queue work keeps running)
+    ✔ restaurant: every worker can open a shift
+    ✔ clinic: only front desk/owner can create invoices
+    ✔ clinic: cashier cannot delete patient files or invoices, owner can (63ms)
+    ✔ kitchen cannot rewrite the restaurant settings/menu (116ms)
+    ✔ manager can edit the menu (owner+manager only)
+    ✔ usage counter can only go up by one (41ms)
+    ✔ a member cannot promote themselves to owner
+    ✔ lets a user create their own index entry
+    ✔ rejects writing an index that points to someone else
+    ✔ rejects an index entry for a phone the writer does not own the email of
+    ✔ lets the owner update their number, nobody else (41ms)
+    ✔ keeps the index non-listable (46ms)
+    ✔ staff can read their own restaurant
+    ✔ a stranger cannot read the restaurant
+    ✔ the admin can read every restaurant
+    ✔ an unverified admin email gets nothing extra
+    ✔ a new owner can still sign up with a trial
+    ✔ a trial longer than 31 days is rejected
+    ✔ public menu stays readable by code only
+  101 passing (32s)
+✔  Script exited successfully (code 0)
