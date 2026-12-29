@@ -4,9 +4,53 @@ service cloud.firestore {
 
     /* ================= أساسيات ================= */
     function signedIn() { return request.auth != null; }
+    /* ===== قايمة المسموحين (قفل التسجيل الذاتي) =====
+       أي حساب Firebase Auth مش في القايمة دي ومش موجود كمان في مستند
+       allowedUsers/{uid} بيتقفل: مفيش قراءة ولا كتابة على أي بيانات.
+       الحساب اللي في القايمة شغاله زي ما هي، صفر تغيير.
+       عشان تفتح حساب عميل جديد: زوّد الـuid هنا، أو اعمل مستند
+       allowedUsers/<uid> (أي بيانات) — الاتنين بيشتغلوا. */
+    function allowList() {
+      return [
+      'rIRiXa6Nm8SX0KhGGegiJ0UYKWS2',
+      '1NNMu474k3b2Qsg0ESnOWCMFJUM2',
+      'xI4HmHdr99gpfR0zFaVHInynwWO2',
+      'NGg8dQkBSTbqYVvOFvVPARCLp402',
+      'IexTgyDGaWVMVEDjzzXSZGxEQMu1',
+      'WPmXmuGwG0aySbIXVxjXnnYTDut2',
+      '1P1KNbPyoJTV5gTBKVgmUtIbkxA3',
+      'IuuzUMPMibcwIyzX3n1sIA1xG5i1',
+      'gl8BEn0dSZVWTrEdOZZzhY6A2g83',
+      'Hlolhg35I7RNBDZVdjZzKNqOu5T2',
+      'yFiqrUnGkQd2ldA4EE41pj11eE33',
+      '0DZy94Xq1aZVohIcbYj43ltoh6v2',
+      'yneYouxDByQzQyNgvc1bbKx36gu2',
+      '6zP73YyXJocuYZY0r9dZ2C2hkxW2',
+      '21P7BTr1UUfuIEPPy8gONmtgHhO2',
+      'Js1oh5yYPYVRRvgC53ecX1VX5VH3',
+      'SU8cwAbf83RsSaeHWj3tyfiSX2N2',
+      'ZniOc6uKrgPdKN4gdhdYjW5vXkE3',
+      '8AuoA0Lr6mdGnDvXJ2uChp6yXJ73',
+      'cenALYSpGuUnqLyAUJkdHzNcVAF3',
+      'TR3ZLW2kRKOkDDxVEVhyhBVu7aP2',
+      'AEyhm3Lz5iZ2pEFBTID3EircRCB2',
+      'YOWOM26CUjMeoSrpIUTKE3AMoyD3',
+      'RsZXKgCP5sZ1QGkM8kbJAMPw1H13',
+      'dtKkyYwKIAW3TpLHt6dvY1KM90K3',
+      'T6IPAUkPbWdVWJUq3OdVp1lZ1d53',
+      'glNsvfWibbhQsxRvvl0czUqA5n53',
+      'tJkfaEzSqdUklpPQKUxvoQDlnd82',
+      'GaIHSqqyE7UXYExgXjUPb5fgkhh2',
+      ];
+    }
+    function isAllowed() {
+      return signedIn()
+        && (allowList().hasAny([request.auth.uid])
+            || exists(/databases/$(database)/documents/allowedUsers/$(request.auth.uid)));
+    }
     function myDoc() { return /databases/$(database)/documents/members/$(request.auth.uid); }
     function isMemberOf(rid) {
-      return signedIn() && exists(myDoc()) && get(myDoc()).data.rid == rid;
+      return isAllowed() && exists(myDoc()) && get(myDoc()).data.rid == rid;
     }
     function myRole() { return get(myDoc()).data.role; }
     function roleIn(rid, roles) { return isMemberOf(rid) && myRole() in roles; }
@@ -14,7 +58,7 @@ service cloud.firestore {
     // مالك الأنظمة (الفرسان): إيميله مؤكد. هو الوحيد اللي بيشوف كل الحسابات
     // وبيغيّر الاشتراك (sub) بس — مش بيانات المطاعم نفسها.
     function isAdmin() {
-      return signedIn()
+      return isAllowed()
         && request.auth.token.email_verified == true
         && request.auth.token.email == 'ah890364@gmail.com';
     }
@@ -107,11 +151,13 @@ service cloud.firestore {
     function anyStaffWriter() { return myRole() in ['owner', 'manager', 'cashier', 'waiter', 'kitchen']; }
     function staffCreateOk() {
       let k = recKind();
-      return (k == 'invoice' && frontDesk())
+      /* الموظف مايعملش سجل بحساب الزائر — طلبات QR بتتعمل من الجلسة المجهولة بس */
+      let notQr = request.resource.data.get('source', '') != 'qr';
+      return notQr && ((k == 'invoice' && frontDesk())
         || (k == 'patient' && clinical())
         || (k == 'appointment' && anyStaffWriter())
         || (k == 'order' && clinical())
-        || (k == 'shift' && anyStaffWriter());
+        || (k == 'shift' && anyStaffWriter()));
     }
     // المطبخ/التمريض بيغيّروا حالة الطلب بس — مش فلوس ولا بيانات مريض ولا ملاحظات.
     function kitchenFieldsOnly() {
@@ -273,7 +319,7 @@ service cloud.firestore {
     // بيانات المطعم/العيادة
     match /restaurants/{rid} {
       allow read: if isAdmin() || (isMemberOf(rid) && tenantActive(rid));
-      allow create: if signedIn()
+      allow create: if isAllowed()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.code == rid
         && request.resource.data.keys().hasAll(['code', 'ownerUid', 'cats', 'menu', 'tables', 'settings', 'sub', 'ownerPhone'])
@@ -287,7 +333,7 @@ service cloud.firestore {
         || (roleIn(rid, ['owner', 'manager']) && tenantActive(rid) && subUntouched())
         // عدّاد الاستخدام: كل عضو بيزوّده بواحد بس مع كل سجل جديد
         || (isMemberOf(rid) && tenantActive(rid) && usageIncOnly())
-        || (signedIn()
+        || (isAllowed()
             && !('ownerUid' in resource.data)
             && request.resource.data.ownerUid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid']));
@@ -318,8 +364,8 @@ service cloud.firestore {
     // عضوية المستخدم في مطعم واحد
     match /members/{uid} {
       /* المالك/المدير بيقرا الأعضاء عشان يشوف إيميل كل عميل في اللوحة */
-      allow read: if isAdmin() || (signedIn() && (request.auth.uid == uid || roleIn(resource.data.rid, ['owner', 'manager'])));
-      allow create: if signedIn()
+      allow read: if isAdmin() || (isAllowed() && (request.auth.uid == uid || roleIn(resource.data.rid, ['owner', 'manager'])));
+      allow create: if isAllowed()
         && request.auth.uid == uid
         && request.resource.data.uid == uid
         && (
@@ -344,7 +390,7 @@ service cloud.firestore {
         && (request.resource.data.role == resource.data.role
             || request.resource.data.role in ['cashier', 'kitchen', 'waiter', 'manager']);
       allow delete: if isAdmin()
-        || (signedIn() && resource.data.role != 'owner'
+        || (isAllowed() && resource.data.role != 'owner'
             && (request.auth.uid == uid || roleIn(resource.data.rid, ['owner', 'manager'])));
     }
 
@@ -358,7 +404,7 @@ service cloud.firestore {
         && request.resource.data.email is string
         && request.resource.data.email.size() > 3;
       // استخدام الدعوة لازم يكون في نفس العملية مع إنشاء العضوية (getAfter)
-      allow update: if signedIn()
+      allow update: if isAllowed()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedAt'])
         && request.resource.data.used == true
         && request.resource.data.usedBy == request.auth.uid
@@ -371,11 +417,11 @@ service cloud.firestore {
     // أكواد التفعيل: المالك بيولّدها، والعميل بيستخدمها مرة واحدة بس.
     // تعليم الكود «مستخدم» لازم يحصل في نفس العملية مع تحديث الاشتراك.
     match /codes/{code} {
-      allow get: if signedIn();
+      allow get: if isAllowed();
       allow list: if isAdmin();
       allow create, delete: if isAdmin();
       allow update: if isAdmin()
-        || (signedIn()
+        || (isAllowed()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedByUid', 'usedAt'])
             && resource.data.used == false
             && request.resource.data.used == true
@@ -390,7 +436,7 @@ service cloud.firestore {
     // الـcreate على مستند موجود بيرفض لوحده، فمحدش يقدر يعمل تجربة تانية بنفس الرقم.
     match /trials/{phone} {
       allow get, list: if false;
-      allow create: if signedIn()
+      allow create: if isAllowed()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.phone == phone;
       allow update, delete: if false;
@@ -402,12 +448,12 @@ service cloud.firestore {
     match /phoneIndex/{digits} {
       allow get: if true;
       allow list: if false;
-      allow create: if signedIn()
+      allow create: if isAllowed()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.e is string
         && request.resource.data.e.size() > 3
         && request.resource.data.e.lower() == request.auth.token.email.lower();
-      allow update: if signedIn()
+      allow update: if isAllowed()
         && resource.data.uid == request.auth.uid
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.e is string
@@ -421,3 +467,4 @@ service cloud.firestore {
     }
   }
 }
+
