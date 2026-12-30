@@ -3070,6 +3070,10 @@ function orderTotal(o){
   const disc = Math.min(sub + svc + fee, Math.max(0, Number(o.discount && o.discount.amount) || 0));
   return {sub, svc, fee, disc, total: sub + svc + fee - disc};
 }
+/* سقف خصم الكاشير = ١٠٪ من الفاتورة قبل الخصم. أعلى من كده للمالك/المدير بكود المدير. */
+const DISC_CAP_PCT = 10;
+function orderBill(o){ const t = orderTotal(o); return t.sub + t.svc + t.fee; }
+function discountCap(bill){ return Math.round(Math.max(0, Number(bill) || 0) * DISC_CAP_PCT) / 100; }
 /* طلب QR بيوصل من غير أسعار: السعر بيتاخد من منيو المطعم نفسه هنا،
    والكمية بتتقفل بين ١ و٩٩، وأي صنف مش في المنيو بيتسجل بسعر صفر ويتعلّم. */
 function priceQrOrder(o){
@@ -4472,9 +4476,11 @@ function doCancel(id){
 function openDiscount(id){
   const o = db.orders.find(x => x.id === id); if(!o) return;
   if(o.status === 'canceled'){ toast('الأوردر ملغي'); return; }
-  requireManager('خصم على فاتورة #' + o.code, 'الخصم محتاج كود المدير، وبيتسجل في الفاتورة والتقارير.', (mgr)=>{
-    window.__discMgr = mgr.name;
-    $('#modalBox').innerHTML = `<h3>خصم على #${esc(o.code)}</h3>
+  /* الكاشير بيعمل خصم لحد ١٠٪ بنفسه؛ كود المدير بيتطلب وقت التطبيق لو المبلغ عدّى السقف. */
+  window.__discMgr = null;
+  const cap = discountCap(orderBill(o));
+  $('#modalBox').innerHTML = `<h3>خصم على #${esc(o.code)}</h3>
+      <div class="hint" id="dCapHint">الحد للكاشير ${money(cap)} (${DISC_CAP_PCT}٪) — أعلى من كده محتاج كود المدير.</div>
       <div class="field"><label>قيمة الخصم (ج)</label><input id="dAmt" type="number" min="0" step="1" value="${o.discount ? o.discount.amount : ''}"></div>
       <div class="field"><label>السبب</label><input id="dWhy" value="${esc(o.discount ? o.discount.reason : '')}" placeholder="مثال: عرض / صاحب المكان"></div>
       <div class="gerr" id="dErr"></div>
@@ -4483,9 +4489,8 @@ function openDiscount(id){
         ${o.discount ? `<button class="btn ghost" onclick="clearDiscount(this.dataset.a)" data-a="${esc(id)}">شيل الخصم</button>` : ''}
         <button class="btn ghost" onclick="closeModal()">إلغاء</button>
       </div>`;
-    showModal();
-    setTimeout(()=>{ const el = $('#dAmt'); if(el) el.focus(); }, 90);
-  });
+  showModal();
+  setTimeout(()=>{ const el = $('#dAmt'); if(el) el.focus(); }, 90);
 }
 function doDiscount(id){
   const o = db.orders.find(x => x.id === id); if(!o) return;
@@ -4495,9 +4500,22 @@ function doDiscount(id){
   const {sub, svc} = orderTotal(o);
   if(amt > sub + svc){ if(err) err.textContent = 'الخصم أكبر من الفاتورة'; return; }
   const why = (($('#dWhy')?.value) || '').trim();
+  const cap = discountCap(orderBill(o));
+  /* فوق السقف: كود المدير. السقف أو أقل: الكاشير يمضيها بنفسه وبتتسجل باسمه. */
+  if(amt > cap && !isOwner()){
+    requireManager('خصم أكبر من ' + DISC_CAP_PCT + '٪ على #' + o.code,
+      'الحد للكاشير ' + money(cap) + ' (' + DISC_CAP_PCT + '٪) — الخصم المطلوب ' + money(amt) + ' ومحتاج كود المدير.',
+      function(mgr){ window.__discMgr = mgr.name; applyDiscount(id, amt, why); });
+    return;
+  }
+  if(isOwner()) window.__discMgr = actorName();
+  applyDiscount(id, amt, why);
+}
+function applyDiscount(id, amt, why){
+  const o = db.orders.find(x => x.id === id); if(!o) return;
   const op = actorName();
   o.discount = {amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', approvedBy: window.__discMgr || null, at: Date.now()};
-  pushLog(o, 'discountLog', {act:'set', amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', at: Date.now()});
+  pushLog(o, 'discountLog', {act:'set', amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', approvedBy: window.__discMgr || null, at: Date.now()});
   save(); closeModal(); renderInvoiceView(); toast('تم تطبيق خصم ' + money(amt));
 }
 function clearDiscount(id){
