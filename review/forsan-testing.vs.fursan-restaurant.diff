@@ -1,0 +1,103 @@
+--- rules-live.raw	2026-12-30 16:44:06.661819900 +0200
++++ rules-testing.raw	2026-12-30 16:44:51.586693379 +0200
+@@ -149,11 +149,91 @@
+     function frontDesk() { return myRole() in ['owner', 'manager', 'cashier']; }
+     function clinical() { return myRole() in ['owner', 'manager', 'cashier', 'waiter']; }
+     function anyStaffWriter() { return myRole() in ['owner', 'manager', 'cashier', 'waiter', 'kitchen']; }
++    /* ================= سجل تغييرات الفلوس (فواتير العيادة) =================
++       كل تغيير في خصم/مدفوع/إجمالي/بنود الفاتورة لازم معاه سطر سجل واحد
++       في نفس الكتابة، والسطر بيوصف الحالة القديمة والجديدة بالظبط.
++       يعني مفيش تعديل فلوس من غير أثر — حتى لو اللي بيكتب بره الشاشة،
++       ومفيش سطر مزوّر لأن القيم بتتقارن باللي على السيرفر فعلًا. */
++    function isInvoiceDoc(d) { return d.get('kind', '') == 'invoice'; }
++    function moneyTouched() {
++      return request.resource.data.diff(resource.data).affectedKeys()
++        .hasAny(['discount', 'paid', 'total', 'subtotal', 'items', 'status', 'method']);
++    }
++    function logUntouched() {
++      return !('moneyLog' in request.resource.data.diff(resource.data).affectedKeys());
++    }
++    function moneyLogOk() {
++      let oldL = resource.data.get('moneyLog', []);
++      let L = request.resource.data.get('moneyLog', []);
++      let e = L[L.size() - 1];
++      let b = e.get('before', {});
++      let a = e.get('after', {});
++      return L is list && oldL is list
++        && L.size() == oldL.size() + 1
++        && L.hasAll(oldL)
++        && e.keys().hasOnly(['at', 'by', 'byName', 'action', 'before', 'after'])
++        && e.get('by', '') == request.auth.uid
++        && e.get('byName', '') is string && e.get('byName', '').size() <= 80
++        && e.get('action', '') in ['create', 'edit', 'paid']
++        && e.get('at', 0) is int
++        && e.get('at', 0) > request.time.toMillis() - 600000
++        && e.get('at', 0) < request.time.toMillis() + 600000
++        && b is map && a is map
++        && b.get('discount', -1) == resource.data.get('discount', 0)
++        && b.get('paid', -1) == resource.data.get('paid', 0)
++        && b.get('total', -1) == resource.data.get('total', 0)
++        && b.get('subtotal', -1) == resource.data.get('subtotal', 0)
++        && b.get('items', ['x']) == resource.data.get('items', [])
++        && a.get('discount', -1) == request.resource.data.get('discount', 0)
++        && a.get('paid', -1) == request.resource.data.get('paid', 0)
++        && a.get('total', -1) == request.resource.data.get('total', 0)
++        && a.get('subtotal', -1) == request.resource.data.get('subtotal', 0)
++        && a.get('items', ['x']) == request.resource.data.get('items', []);
++    }
++    // صاحب الفاتورة: بيتكتب مرة واحدة عند الإنشاء وميتغيّرش بعد كده أبدًا.
++    function createdByOk() {
++      let c = request.resource.data.get('createdBy', {});
++      return c is map && c.get('uid', '') == request.auth.uid
++        && c.get('name', '') is string && c.get('name', '').size() <= 80
++        && c.get('at', 0) is int;
++    }
++    function createdByLocked() {
++      return request.resource.data.get('createdBy', {}) == resource.data.get('createdBy', {});
++    }
++    // بند الفاتورة: سعره لازم أكبر من صفر (مفيش بند سالب ولا صفر) وكميته ١ على الأقل.
++    function itemOk(it) {
++      return it is map
++        && it.get('name', '') is string && it.get('name', '').size() <= 120
++        && (it.get('price', -1) is int || it.get('price', -1) is float)
++        && it.get('price', -1) > 0
++        && it.get('qty', 0) is int && it.get('qty', 0) >= 1;
++    }
++    function invoiceItemsOk() {
++      let changed = 'items' in request.resource.data.diff(resource.data).affectedKeys();
++      let newI = request.resource.data.get('items', []);
++      return !changed
++        || (newI is list && newI.size() == 0)
++        || (newI is list && newI.size() <= 60 && itemOk(newI[0]) && itemOk(newI[newI.size() - 1]));
++    }
++    function invoiceCreateOk() {
++      let d = request.resource.data;
++      let its = d.get('items', []);
++      return !isInvoiceDoc(d)
++        || (createdByOk()
++            && d.get('moneyLog', []) is list && d.get('moneyLog', []).size() <= 1
++            && its is list && its.size() > 0 && its.size() <= 60
++            && itemOk(its[0]) && itemOk(its[its.size() - 1]));
++    }
++    function invoiceGuard() {
++      return !isInvoiceDoc(resource.data)
++        || (createdByLocked() && invoiceItemsOk()
++            && (moneyTouched() ? moneyLogOk() : logUntouched()));
++    }
+     function staffCreateOk() {
+       let k = recKind();
+       /* الموظف مايعملش سجل بحساب الزائر — طلبات QR بتتعمل من الجلسة المجهولة بس */
+       let notQr = request.resource.data.get('source', '') != 'qr';
+-      return notQr && ((k == 'invoice' && frontDesk())
++      return notQr && invoiceCreateOk() && ((k == 'invoice' && frontDesk())
+         || (k == 'patient' && clinical())
+         || (k == 'appointment' && anyStaffWriter())
+         || (k == 'order' && clinical())
+@@ -247,6 +327,7 @@
+       let r = myRole();
+       return kindLocked()
+         && sourceLocked()
++        && invoiceGuard()
+         && (r in ['owner', 'manager']
+             || (r == 'cashier' && codeLocked() && canceledFrozen() && pricedOnce()
+                 && cashierItemsOk()
