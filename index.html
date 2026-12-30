@@ -4178,6 +4178,10 @@ async function doSignup(){
         usage: {orders: 0, cap: TRIAL_ORDERS, at: Date.now()},
         createdAt: Date.now(), updatedAt: Date.now()
       });
+      /* ربط رقم الموبايل بالإيميل وقت التسجيل — عشان «الدخول بالرقم» يشتغل في المطاعم زي العيادة.
+         uid مطلوب من قواعد firestore (create/update بيتحقق إنه == auth.uid)، فمينفعش يتشال من غير تعديل القاعدة. */
+      await FS.setDoc(FS.doc(DB, 'phoneIndex', myPhone), {e: email.toLowerCase(), uid, at: Date.now()})
+        .catch(function(e){ console.warn('phoneIndex', e); });
     }
     await FS.setDoc(FS.doc(DB, 'members', uid), {uid, rid, role: 'owner', name, email, at: Date.now()});
   }catch(e){
