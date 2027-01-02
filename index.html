@@ -5547,7 +5547,10 @@ function cloudPush(){
     tables: db.tables.map(t=>({id:t.id, name:t.name}))
   };
   const pk = stable(pub);
-  if(pk !== cloud.lastPublic){
+  /* المنيو والأسعار اللي العملاء بيشوفوها: المالك والمدير بس.
+     أي موظف تاني بيحفظ عادي، بس المنيو العام مبيتبعتش منه (القواعد بترفض). */
+  const canPub = !!(session && (session.role === 'owner' || session.role === 'manager'));
+  if(canPub && pk !== cloud.lastPublic){
     cloud.lastPublic = pk;
     M.setDoc(M.doc(F,'publicMenu',code), Object.assign({}, pub, {updatedAt: Date.now()})).catch(e=>console.warn('push public menu', e));
   }
