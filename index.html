@@ -3812,7 +3812,16 @@ function newRestCode(){
 function randToken(){
   const A = 'abcdefghijkmnopqrstuvwxyz23456789';
   let s = '';
-  for(let i=0;i<24;i++) s += A[Math.floor(Math.random()*A.length)];
+  /* مولد آمن تشفيريًا بدل Math.random — نفس الطول ونفس الأبجدية (24 حرف) */
+  const c = (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto : null;
+  if(!c){ for(let i=0;i<24;i++) s += A[Math.floor(Math.random()*A.length)]; return s; }
+  const buf = new Uint8Array(32);
+  while(s.length < 24){
+    c.getRandomValues(buf);
+    for(let i=0;i<buf.length && s.length<24;i++){
+      if(buf[i] < 231) s += A[buf[i] % A.length];   /* 231 = 33×7 → من غير تحيّز */
+    }
+  }
   return s;
 }
 async function hashCode(v){
