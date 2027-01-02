@@ -3063,6 +3063,7 @@ function whereLabel(o){
   const t = db.tables.find(x => x.id === o.tableId);
   return t ? 'ترابيزة ' + t.name : 'من غير ترابيزة';
 }
+function orderSubtotal(o){ return (Array.isArray(o.items)?o.items:[]).reduce((a,i)=>a+(Number(i.price)||0)*(Number(i.qty)||0),0); }
 function orderTotal(o){
   const sub = o.items.reduce((s,i)=>s+i.price*i.qty,0);
   const svc = orderType(o) === 'dine' ? sub * (db.settings.service/100) : 0;
@@ -3101,6 +3102,8 @@ function priceQrOrder(o){
   o.tableId = (typeof o.tableId === 'string') ? o.tableId : null;
   o.type = (o.type === 'dine' || o.type === 'takeaway') ? o.type : 'takeaway';
   o.pricedAt = Date.now();
+  /* الإجمالي قبل الخصم — بيتحسب هنا كمان لأن طلب الـQR بيوصل من غير أسعار */
+  o.subtotal = o.items.reduce(function(a,i){ return a + (Number(i.price)||0)*(Number(i.qty)||0); }, 0);
 }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"'\x60]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','\x60':'&#96;'}[c])); }
 
@@ -3184,7 +3187,7 @@ function renderMenu(){
     return `<div class="item">
       <div class="thumb">${ICO.plate}</div>
       <div class="info"><b>${esc(m.name)}</b><small>${esc(c?c.name:'')}${m.desc?' · '+esc(m.desc):''}</small></div>
-      <div class="price">${money(m.price)}${Number(m.cost) ? `<small style="display:block;color:var(--muted);font-size:10.5px;font-weight:600">تكلفة ${money(m.cost)}</small>` : ''}</div>
+      <div class="price">${money(m.price)}${profitVisible() && Number(m.cost) ? `<small style="display:block;color:var(--muted);font-size:10.5px;font-weight:600">تكلفة ${money(m.cost)}</small>` : ''}</div>
       <button class="iconbtn" title="تعديل" onclick="openItem(this.dataset.a)" data-a="${esc(m.id)}">${ICO.pencil}</button>
     </div>`;
   }).join('') : `<div class="empty">مفيش أصناف في القسم ده. اضغط «+ صنف جديد».</div>`;
@@ -3195,7 +3198,7 @@ function openItem(id){
     <div class="field"><label>اسم الصنف</label><input id="fName" value="${esc(m.name)}" placeholder="مثال: كباب لحم"></div>
     <div class="row2">
       <div class="field"><label>السعر (ج)</label><input id="fPrice" type="number" min="0" step="1" value="${m.price}"></div>
-      <div class="field"><label>التكلفة (ج)</label><input id="fCost" type="number" min="0" step="1" value="${Number(m.cost)||0}" placeholder="تكلفة الصنف"></div>
+      ${profitVisible() ? `<div class="field"><label>التكلفة (ج)</label><input id="fCost" type="number" min="0" step="1" value="${Number(m.cost)||0}" placeholder="تكلفة الصنف"></div>` : ''}
     </div>
     <div class="field"><label>القسم</label><select id="fCat">${db.cats.map(c=>`<option value="${esc(c.id)}" ${c.id===m.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
     <div class="field"><label>وصف قصير (اختياري)</label><input id="fDesc" value="${esc(m.desc)}"></div>
@@ -3211,7 +3214,8 @@ function saveItem(id){
   const price = parseFloat($('#fPrice').value);
   if(!name){ toast('اكتب اسم الصنف'); return; }
   if(isNaN(price) || price < 0){ toast('اكتب سعر صح'); return; }
-  const cost = Math.max(0, Number($('#fCost')?.value) || 0);
+  const prevCost = id ? (Number((db.menu.find(x=>x.id===id)||{}).cost) || 0) : 0;
+  const cost = profitVisible() ? Math.max(0, Number($('#fCost')?.value) || 0) : prevCost;
   const data = {name, price, cost, cat:$('#fCat').value, desc:$('#fDesc').value.trim()};
   if(id){ Object.assign(db.menu.find(x=>x.id===id), data); }
   else { db.menu.push({id:uid('m'), ...data}); }
@@ -3365,6 +3369,8 @@ function sendToKitchen(){
     const id = uid('o');
     db.orders.push({id, code:nextOrderCode(), tableId:c.tableId, status:'new',
       createdAt:Date.now(), sentAt:Date.now(), items:c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
+      /* الإجمالي قبل الخصم مقفول بعد الإنشاء — القواعد بتستخدمه لسقف الخصم */
+      subtotal: c.items.reduce((a,i)=>a+(Number(i.price)||0)*(Number(i.qty)||0),0),
       note: (($('#orderNote')?.value ?? state.cart.note) || '').trim(),
       staffId: session ? session.id : null, staffName: session ? session.name : null, staffRole: session ? session.role : null});
     state.invOrder = id;
@@ -3478,6 +3484,7 @@ function sendExt(){
     id: uid('o'), code: nextOrderCode(), tableId: null,
     type: c.type, status: 'new', createdAt: Date.now(), sentAt: Date.now(),
     items: c.items.map(i=>({name:i.name, price:i.price, qty:i.qty, notes:i.notes})),
+    subtotal: c.items.reduce((a,i)=>a+(Number(i.price)||0)*(Number(i.qty)||0),0),
     note: (($('#exNote')?.value || c.note || '')).trim(),
     customer: {name, phone, address: addr},
     deliveryFee: fee, source: 'pos',
@@ -3803,6 +3810,8 @@ let authMode = 'login';
 
 function canView(v){ return !session || (ROLE_VIEWS[session.role] || ['tables']).includes(v); }
 function isOwner(){ return !!session && (session.role === 'owner' || session.role === 'manager'); }
+/* الأرباح والتكاليف: للمالك بس. تقدر تفتحها للمدير بعدين بـ settings.profitForManager = true. */
+function profitVisible(){ return !!session && (session.role === 'owner' || (session.role === 'manager' && !!(db.settings && db.settings.profitForManager === true))); }
 function newRestCode(){
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let c = 'FRS-';
@@ -3812,7 +3821,16 @@ function newRestCode(){
 function randToken(){
   const A = 'abcdefghijkmnopqrstuvwxyz23456789';
   let s = '';
-  for(let i=0;i<24;i++) s += A[Math.floor(Math.random()*A.length)];
+  /* مولد آمن تشفيريًا بدل Math.random — نفس الطول ونفس الأبجدية (24 حرف) */
+  const c = (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto : null;
+  if(!c){ for(let i=0;i<24;i++) s += A[Math.floor(Math.random()*A.length)]; return s; }
+  const buf = new Uint8Array(32);
+  while(s.length < 24){
+    c.getRandomValues(buf);
+    for(let i=0;i<buf.length && s.length<24;i++){
+      if(buf[i] < 231) s += A[buf[i] % A.length];   /* 231 = 33×7 → من غير تحيّز */
+    }
+  }
   return s;
 }
 async function hashCode(v){
@@ -3905,8 +3923,12 @@ async function initAppCheck(app){
   if(!ac.enabled || !ac.siteKey) return;
   try{
     const acMod = await import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app-check.js');
+    /* المفتاح بتاعنا من Fraud Defense (reCAPTCHA Enterprise) — لو حطّينا مفتاح v3 قديم
+       بنستخدم ReCaptchaV3Provider، ولو Enterprise مش موجود في الـSDK بنرجع لـv3. */
+    const useV3 = ac.provider === 'v3' || !acMod.ReCaptchaEnterpriseProvider;
+    const Provider = useV3 ? acMod.ReCaptchaV3Provider : acMod.ReCaptchaEnterpriseProvider;
     acMod.initializeAppCheck(app, {
-      provider: new acMod.ReCaptchaV3Provider(ac.siteKey),
+      provider: new Provider(ac.siteKey),
       isTokenAutoRefreshEnabled: true
     });
   }catch(e){ console.warn('appcheck', e); }
@@ -4384,7 +4406,6 @@ function openSettings(){
     </div>
     <div class="field"><label>الرقم الضريبي (للفاتورة الضريبية)</label><input id="stTrn" value="${esc(s.trn||'')}" dir="ltr" style="text-align:start" placeholder="رقم التسجيل الضريبي"></div>
     <div class="field"><label>لينك تقييم جوجل ماب</label><input id="stMaps" value="${esc(s.mapsUrl||'')}" dir="ltr" style="text-align:start" placeholder="https://maps.app.goo.gl/..."></div>
-    <div class="field"><label>كود المدير (٤ أرقام) — للخصم والإلغاء</label><input id="stPin" type="password" inputmode="numeric" maxlength="8" placeholder="${s.managerPin?'محفوظ — اكتب غيره لو عايز':'لسه مفيش'}"></div>
     <div class="gerr" id="stErr"></div>
     <div class="modal-acts">
       <button class="btn gold" onclick="saveSettings()">حفظ</button>
@@ -4402,44 +4423,35 @@ async function saveSettings(){
   db.settings.vat = Math.max(0, Number($('#stVat')?.value) || 0);
   db.settings.trn = ($('#stTrn')?.value || '').trim();
   db.settings.mapsUrl = ($('#stMaps')?.value || '').trim();
-  const pin = ($('#stPin')?.value || '').trim();
-  if(pin){
-    if(pin.length < 4){ if(err) err.textContent = 'كود المدير ٤ أرقام على الأقل'; return; }
-    db.settings.managerPin = await hashCode(pin);
-  }
   save(); closeModal(); toast('تم حفظ الإعدادات'); refresh();
 }
 
 
-/* ---------- MANAGER CODE GATE (صاحب المطعم أو كود المدير) ---------- */
+/* ---------- MANAGER APPROVAL (جلسة مدير — مفيش كود ولا PIN) ----------
+   الموافقة بقت من جلسة المدير نفسه: القواعد بتشترط approvedBy == uid بتاع
+   اللي بيكتب، فمفيش طريقة موظف يوافق لنفسه. الـPIN اتشال لأنه كان بيتحقق
+   في المتصفح بس وكان مخزّن في مستند المطعم اللي كل الموظفين بيقراوه. */
+function isMgr(){ return !!(session && (session.role === 'owner' || session.role === 'manager')); }
+function managerUid(){ return session ? session.id : null; }
 function requireManager(title, note, cb){
-  if(isOwner()){ cb({name: session.name}); return; }
-  if(!db.settings.managerPin){ toast('الإلغاء والخصم لصاحب المطعم أو المدير'); return; }
+  if(isMgr()){ cb({name: session.name, uid: session.id}); return; }
   $('#modalBox').innerHTML = `<h3>${esc(title)}</h3>
     <p class="syncnote">${esc(note || '')}</p>
-    <div class="field"><label>كود المدير</label>
-      <input id="mCode" class="code-in" type="password" inputmode="numeric" maxlength="8" placeholder="••••" onkeydown="if(event.key==='Enter')checkManager()"></div>
-    <div class="gerr" id="mErr"></div>
-    <div class="modal-acts"><button class="btn gold" onclick="checkManager()">تأكيد</button><button class="btn ghost" onclick="closeModal()">إلغاء</button></div>`;
-  window.__afterManager = cb;
+    <p class="syncnote">العملية دي محتاجة المدير أو صاحب المطعم يعملها من حسابه على الجهاز ده.</p>
+    <div class="modal-acts"><button class="btn ghost" onclick="closeModal()">تمام</button></div>`;
   showModal();
-  setTimeout(()=>{ const el = $('#mCode'); if(el) el.focus(); }, 90);
-}
-async function checkManager(){
-  const code = ($('#mCode')?.value || '').trim();
-  const h = await hashCode(code);
-  const cb = window.__afterManager;
-  if(h !== db.settings.managerPin){ const e = $('#mErr'); if(e) e.textContent = 'الكود غلط'; return; }
-  window.__afterManager = null; closeModal();
-  if(cb) cb({name: session ? session.name : 'مدير'});
 }
 
 /* ---------- CANCEL ---------- */
 function cancelOrder(id){
   const o = db.orders.find(x => x.id === id); if(!o) return;
   if(o.status === 'canceled'){ toast('الأوردر ملغي بالفعل'); return; }
-  requireManager('إلغاء الأوردر #' + o.code, 'الإلغاء محتاج كود المدير، وبيتسجل في تقرير الفواتير الملغية باسمك.', (mgr)=>{
-    window.__cancelMgr = mgr.name;
+  /* أوردر مدفوع: الإلغاء للمدير/المالك بس (القواعد بتفرضها كمان) */
+  if(o.paid && !isMgr()){
+    requireManager('إلغاء أوردر مدفوع #' + o.code, 'الأوردر ده متحصّل. إلغاؤه محتاج مدير، وبيتسجل في تقرير الفواتير الملغية باسمه.', ()=>{});
+    return;
+  }
+  requireManager('إلغاء الأوردر #' + o.code, 'الإلغاء بيتسجل في تقرير الفواتير الملغية باسم اللي عمله.', (mgr)=>{
     $('#modalBox').innerHTML = `<h3>إلغاء #${esc(o.code)}</h3>
       <div class="field"><label>سبب الإلغاء</label><input id="cancelWhy" placeholder="مثال: العميل مشي / طلب غلط"></div>
       <div class="modal-acts">
@@ -4456,7 +4468,7 @@ function doCancel(id){
   o.kitchenStarted = !!(o.prepAt || o.readyAt || ['prep','ready','served'].includes(o.status));
   o.status = 'canceled';
   o.canceledAt = Date.now();
-  o.canceledBy = window.__cancelMgr || actorName();
+  o.canceledBy = actorName();
   o.canceledById = actorId();
   o.canceledByRole = session ? session.role : '';
   o.cancelReason = (($('#cancelWhy')?.value) || '').trim() || 'من غير سبب مسجل';
@@ -4472,8 +4484,13 @@ function doCancel(id){
 function openDiscount(id){
   const o = db.orders.find(x => x.id === id); if(!o) return;
   if(o.status === 'canceled'){ toast('الأوردر ملغي'); return; }
-  requireManager('خصم على فاتورة #' + o.code, 'الخصم محتاج كود المدير، وبيتسجل في الفاتورة والتقارير.', (mgr)=>{
-    window.__discMgr = mgr.name;
+  const cap = orderSubtotal(o) * 0.10;
+  const cur = Number(o.discount && o.discount.amount) || 0;
+  if(!isMgr() && cur > cap){
+    requireManager('خصم على فاتورة #' + o.code, 'الخصم المسجّل على الفاتورة أعلى من ١٠٪.', ()=>{});
+    return;
+  }
+  requireManager('خصم على فاتورة #' + o.code, 'الخصم بيتسجل في الفاتورة والتقارير باسم اللي عمله.', (mgr)=>{
     $('#modalBox').innerHTML = `<h3>خصم على #${esc(o.code)}</h3>
       <div class="field"><label>قيمة الخصم (ج)</label><input id="dAmt" type="number" min="0" step="1" value="${o.discount ? o.discount.amount : ''}"></div>
       <div class="field"><label>السبب</label><input id="dWhy" value="${esc(o.discount ? o.discount.reason : '')}" placeholder="مثال: عرض / صاحب المكان"></div>
@@ -4494,9 +4511,15 @@ function doDiscount(id){
   if(!(amt > 0)){ if(err) err.textContent = 'اكتب مبلغ أكبر من صفر'; return; }
   const {sub, svc} = orderTotal(o);
   if(amt > sub + svc){ if(err) err.textContent = 'الخصم أكبر من الفاتورة'; return; }
+  /* سقف ١٠٪ من الإجمالي قبل الخصم — القواعد بتفرضه برضه، ده تحذير قبل الحفظ */
+  const capNow = orderSubtotal(o) * 0.10;
+  if(!isMgr() && amt > capNow){
+    if(err) err.textContent = 'الخصم فوق السقف (١٠٪ = ' + money(capNow) + '). محتاج المدير يعملها من حسابه.';
+    return;
+  }
   const why = (($('#dWhy')?.value) || '').trim();
   const op = actorName();
-  o.discount = {amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', approvedBy: window.__discMgr || null, at: Date.now()};
+  o.discount = {amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', approvedBy: isMgr() ? managerUid() : null, at: Date.now()};
   pushLog(o, 'discountLog', {act:'set', amount: amt, reason: why, by: op, byId: actorId(), role: session ? session.role : '', at: Date.now()});
   save(); closeModal(); renderInvoiceView(); toast('تم تطبيق خصم ' + money(amt));
 }
@@ -5115,7 +5138,7 @@ function renderReports(){
             </div>` : `<div class="hint" style="margin-top:8px">لسه مفيش مطابقة النهارده.</div>`}
         </div>
       </div>
-      <div class="card" style="grid-column:1/-1">
+      ${profitVisible() ? `<div class="card" style="grid-column:1/-1">
         <h3>الأرباح <span>${hasCosts ? 'من الفواتير المدفوعة' : 'محتاج تكلفة الأصناف'}</span></h3>
         <div class="rbody">
           <div class="stat-row" style="grid-template-columns:repeat(3,1fr);margin-bottom:8px">
@@ -5130,7 +5153,7 @@ function renderReports(){
               <b style="color:${r.profit >= 0 ? 'var(--gold2)' : '#ffb4ae'}">${money(r.profit)}<small style="display:block;color:var(--muted);font-weight:600">هامش ${Math.round(r.margin)}%</small></b>
             </div>`).join('') : `<div class="empty">مفيش فواتير مدفوعة في اليوم ده</div>`}
         </div>
-      </div>
+      </div>` : ''}
       <div class="card" style="grid-column:1/-1">
         <h3>الطلبات الخارجية <span>${extOrders.length ? extOrders.length + ' طلب' : ''}</span></h3>
         <div class="rbody">
@@ -5494,7 +5517,11 @@ function stable(v){
   if(v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k)+':'+stable(v[k])).join(',') + '}';
   return JSON.stringify(v === undefined ? null : v);
 }
-function metaCore(){ return {cats:db.cats, menu:db.menu, tables:db.tables, settings:db.settings}; }
+/* اللي بيتبعت للمستند المشترك: منيو من غير تكلفة، وإعدادات من غير كود مدير.
+   التكاليف بتروح لمستند private/costs (مالك ومدير بس) — القواعد بتمنع غيرهم. */
+function menuForCloud(){ return (db.menu||[]).map(m=>({id:m.id, name:m.name, price:m.price, cat:m.cat, desc:m.desc||'', ic:m.ic||''})); }
+function settingsForCloud(){ const o = Object.assign({}, db.settings||{}); delete o.managerPin; return o; }
+function metaCore(){ return {cats:db.cats, menu:menuForCloud(), tables:db.tables, settings:settingsForCloud()}; }
 function metaKey(){ return stable(metaCore()); }
 
 function refresh(){
@@ -5540,6 +5567,17 @@ function cloudPush(){
   if(mk !== cloud.lastMeta){
     cloud.lastMeta = mk;
     M.setDoc(M.doc(F,'restaurants',code), Object.assign(metaCore(), {updatedAt: Date.now()}), { merge: true }).catch(e=>console.warn('push meta', e));
+  }
+  /* تكاليف الأصناف: مستند خاص للمالك بس — مش في المستند المشترك */
+  if(profitVisible()){
+    const costs = {};
+    (db.menu || []).forEach(m => { costs[m.id] = Number(m.cost) || 0; });
+    const ck = stable(costs);
+    if(ck !== cloud.lastCosts){
+      cloud.lastCosts = ck;
+      M.setDoc(M.doc(F,'restaurants',code,'private','costs'), {items: costs, updatedAt: Date.now()})
+        .catch(e=>console.warn('push costs', e));
+    }
   }
   const pub = {
     name: db.settings.name || '', cats: db.cats,
@@ -5618,6 +5656,19 @@ async function connectCloud(){
       setSync('online');
       cloudPush();
     }, e => { console.warn('meta', e); setSync((e && e.code === 'permission-denied') ? 'denied' : 'offline'); });
+
+    /* التكاليف بتيجي من المستند الخاص — الويتر والكاشير مالهمش وصول ليه */
+    if(profitVisible()) fsMod.onSnapshot(fsMod.doc(F, 'restaurants', code, 'private', 'costs'), cs => {
+      if(!cs.exists()) return;
+      const items = (cs.data() && cs.data().items) || {};
+      let touched = false;
+      (db.menu || []).forEach(m => {
+        if(items[m.id] != null && Number(m.cost || 0) !== (Number(items[m.id]) || 0)){
+          m.cost = Number(items[m.id]) || 0; touched = true;
+        }
+      });
+      if(touched){ saveLocal(); refresh(); }
+    }, () => {});
 
     const colRef = fsMod.collection(F, 'restaurants', code, 'orders');
     fsMod.onSnapshot(colRef, snap => {

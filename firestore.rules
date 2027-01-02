@@ -195,6 +195,39 @@ service cloud.firestore {
       return resource.data.get('status', '') != 'canceled'
         || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt']);
     }
+    /* ===== سقف الخصم والموافقة =====
+       الخصم بيتقاس على الإجمالي قبل الخصم (subtotal) اللي بيتكتب مرة واحدة
+       وقت إنشاء الأوردر وميقدرش حد يغيّره بعدها. الكاشير لحد ١٠٪ بس، وفوق
+       كده لازم المدير أو المالك يعمل العملية من جلسته هو (approvedBy = uid بتاعه).
+       القواعد مبتقدرش تجمع سطور الأوردر، فالسقف بيتمسك بـsubtotal المقفول. */
+    function discAmount() {
+      let d = request.resource.data.get('discount', {});
+      return d is map && d.get('amount', 0) is number ? d.get('amount', 0) : 0;
+    }
+    function discChanged() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(['discount']);
+    }
+    function discCapOk() {
+      let sub = request.resource.data.get('subtotal', 0);
+      return sub is number && sub > 0 && discAmount() * 10 <= sub;
+    }
+    function discApprovedByMe() {
+      let d = request.resource.data.get('discount', {});
+      return d is map && d.get('approvedBy', '') == request.auth.uid;
+    }
+    /* الإجمالي قبل الخصم مقفول بعد الإنشاء — يمنع تكبير السقف */
+    function subtotalLocked() {
+      return !('subtotal' in resource.data)
+        || request.resource.data.get('subtotal', 0) == resource.data.get('subtotal', 0);
+    }
+    /* إلغاء أوردر مدفوع: مدير أو مالك بس */
+    function cancelOkForRole() {
+      let nowCanceled = request.resource.data.get('status', '') == 'canceled'
+        && resource.data.get('status', '') != 'canceled';
+      return !nowCanceled
+        || resource.data.get('paid', false) != true
+        || myRole() in ['owner', 'manager'];
+    }
     function waiterSafe() {
       return !touched(moneyKeys()) && !touched(cancelKeys());
     }
@@ -245,17 +278,25 @@ service cloud.firestore {
     }
     function staffUpdateOk() {
       let r = myRole();
+      /* المدير/المالك: خصم فوق السقف لازم يكون هو اللي عامله (approvedBy = uid بتاعه) */
+      let mgr = r in ['owner', 'manager']
+        && (!discChanged() || discCapOk() || discApprovedByMe());
+      /* الكاشير: لحد السقف بس — مفيش استثناء حتى لو كتب approvedBy */
+      let cash = r == 'cashier' && codeLocked() && canceledFrozen() && pricedOnce()
+        && cashierItemsOk()
+        && appendOnly('removed') && appendOnly('discountLog')
+        && appendOnly('payments') && appendOnly('refunds')
+        && discCapOk();
+      let wait = r == 'waiter' && waiterSafe() && waiterStatusOk()
+        && (waiterItemsOk() || firstPricing())
+        && codeLocked() && canceledFrozen() && pricedOnce()
+        && appendOnly('removed') && appendOnly('discountLog');
+      let kit = r == 'kitchen' && kitchenFieldsOnly();
       return kindLocked()
         && sourceLocked()
-        && (r in ['owner', 'manager']
-            || (r == 'cashier' && codeLocked() && canceledFrozen() && pricedOnce()
-                && cashierItemsOk()
-                && appendOnly('removed') && appendOnly('discountLog')
-                && appendOnly('payments') && appendOnly('refunds'))
-            || (r == 'waiter' && waiterSafe() && waiterStatusOk() && (waiterItemsOk() || firstPricing())
-                && codeLocked() && canceledFrozen() && pricedOnce()
-                && appendOnly('removed') && appendOnly('discountLog'))
-            || (r == 'kitchen' && kitchenFieldsOnly()));
+        && subtotalLocked()
+        && cancelOkForRole()
+        && (mgr || cash || wait || kit);
     }
     // عدّاد الاستخدام: بيزيد واحد بس مع كل سجل جديد، ومفيش لعب في السقف.
     function usageIncOnly() {
@@ -351,6 +392,13 @@ service cloud.firestore {
         );
         allow update: if isMemberOf(rid) && tenantActive(rid) && staffUpdateOk();
         allow delete: if isAdmin() || (isMemberOf(rid) && tenantActive(rid) && recordDeleteOk());
+      }
+
+      /* ===== المستند الخاص: تكاليف الأصناف =====
+         التكلفة والأرباح للمالك بس. المدير مالوش وصول هنا (ممكن يتفتح بعدين
+         من إعدادات التطبيق، لكن القواعد بتفضل مالك بس). */
+      match /private/{docId} {
+        allow read, write: if roleIn(rid, ['owner']) && tenantActive(rid);
       }
     }
 
